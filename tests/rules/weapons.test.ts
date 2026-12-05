@@ -64,7 +64,7 @@ describe('weapons content', () => {
         recovery: 0.35,
         finisherKnockback: 1.5,
       },
-      phaseStep: { distance: 5, cost: 40, damage: 30, pathRadius: 0.8, invuln: 0.25, cooldown: 2 },
+      phaseStep: { distance: 5, cost: 40, damage: 30, pathRadius: 0.8, invuln: 0.25, cooldown: 2, minTravel: 1 },
     });
   });
 
@@ -391,7 +391,14 @@ describe('phase step', () => {
       const from = { ...s.player.pos };
       const ev = run(s, 1, () => input({ x: rand() * 16, z: rand() * 12 }, { phase: true }));
       const to = s.player.pos;
+      if (ev.some(({ e }) => e.type === 'phaseDenied')) {
+        // blocked: nothing moves and nothing is spent
+        expect(to).toEqual(from);
+        expect(s.link.value).toBe(100);
+        continue;
+      }
       expect(ev.some(({ e }) => e.type === 'phase')).toBe(true);
+      expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeGreaterThanOrEqual(1 - 1e-9);
       expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeLessThanOrEqual(5 + 1e-6);
       expect(to.x).toBeGreaterThanOrEqual(0.4 - 1e-9);
       expect(to.x).toBeLessThanOrEqual(15.6 + 1e-9);
@@ -404,6 +411,65 @@ describe('phase step', () => {
         }
       }
     }
+  });
+
+  const deg = (d: number) => (d * Math.PI) / 180;
+  /** Aim point far along the angle `a` (radians, from +x toward +z) from `p`. */
+  const aimAt = (p: Vec2, a: number): Vec2 => ({ x: p.x + Math.cos(a) * 20, z: p.z + Math.sin(a) * 20 });
+
+  it('hugging a wall, aimed slightly into it: slides along the wall and pays', () => {
+    const s = clearState({ x: 3, z: 0.4 }); // touching the top wall (z = 0)
+    const ev = run(s, 1, () => input(aimAt(s.player.pos, deg(-1)), { phase: true }));
+    expect(ev.some(({ e }) => e.type === 'phase')).toBe(true);
+    expect(s.player.pos.z).toBeCloseTo(0.4);
+    expect(s.player.pos.x - 3).toBeGreaterThan(4.9);
+    expect(s.link.value).toBe(60);
+    expect(s.player.phase.cooldown).toBeGreaterThan(0);
+  });
+
+  it('touching a pillar, glancing aim: slides round the side and pays', () => {
+    const s = clearState({ x: 8, z: 4.8 }); // touching the pillar from -z
+    s.arena.pillars = [{ pos: { x: 8, z: 6 }, r: 0.8 }];
+    const from = { ...s.player.pos };
+    const ev = run(s, 1, () => input(aimAt(from, deg(10)), { phase: true }));
+    expect(ev.some(({ e }) => e.type === 'phase')).toBe(true);
+    expect(Math.hypot(s.player.pos.x - from.x, s.player.pos.z - from.z)).toBeGreaterThan(4);
+    expect(Math.hypot(s.player.pos.x - 8, s.player.pos.z - 6)).toBeGreaterThanOrEqual(1.2 - 1e-9);
+    expect(s.link.value).toBe(60);
+  });
+
+  it('the path of a slid step damages enemies along it', () => {
+    const s = clearState({ x: 3, z: 0.4 });
+    const e = addEnemy(s, { x: 5, z: 0.6 });
+    run(s, 1, () => input(aimAt(s.player.pos, deg(-5)), { phase: true }));
+    expect(e.hp).toBe(970);
+  });
+
+  it('blocked dead-on (wall, corner, pillar): phaseDenied, link, cooldown and position unchanged', () => {
+    const cases: { pos: Vec2; aim: number; pillar?: boolean }[] = [
+      { pos: { x: 15.6, z: 6 }, aim: 0 }, // right wall, straight in
+      { pos: { x: 15.6, z: 6 }, aim: deg(5) }, // nearly straight in: the slide is too short
+      { pos: { x: 0.4, z: 0.4 }, aim: deg(-135) }, // into the corner
+      { pos: { x: 6.8, z: 6 }, aim: 0, pillar: true }, // into the pillar's face
+    ];
+    for (const k of cases) {
+      const s = clearState(k.pos);
+      if (k.pillar) s.arena.pillars = [{ pos: { x: 8, z: 6 }, r: 0.8 }];
+      const ev = run(s, 1, () => input(aimAt(k.pos, k.aim), { phase: true }));
+      expect(ev.map(({ e }) => e)).toEqual([{ type: 'phaseDenied', blocked: true }]);
+      expect(s.link.value).toBe(100);
+      expect(s.player.phase.cooldown).toBe(0);
+      expect(s.player.pos).toEqual(k.pos);
+      expect(s.player.invuln).toBe(0);
+    }
+  });
+
+  it('a step that travels at least minTravel before the wall is not denied', () => {
+    const s = clearState({ x: 14.4, z: 6 }); // 1.2 from the wall's stop line
+    const ev = run(s, 1, () => input({ x: 30, z: 6 }, { phase: true }));
+    expect(ev.some(({ e }) => e.type === 'phase')).toBe(true);
+    expect(s.player.pos.x).toBeCloseTo(15.6);
+    expect(s.link.value).toBe(60);
   });
 
   it('runs through step() and grants 0.25s of invulnerability', () => {

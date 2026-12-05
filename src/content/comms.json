@@ -6,7 +6,7 @@
     { "id": "firstMove-01", "trigger": "firstMove", "text": "Good, it's responding. Loose hands, Captain. Let it find its feet." },
     { "id": "firstTelegraph-01", "trigger": "firstTelegraph", "text": "Watch the floor markings. That glow means something's winding up." },
     { "id": "firstTelegraph-02", "trigger": "firstTelegraph", "text": "Dash out with Space or Shift before it lands. Timing's everything." },
-    { "id": "firstJammer-01", "trigger": "firstJammer", "text": "That drum's jamming the link. Controls go sloppy, specials lock out." },
+    { "id": "firstJammer-01", "trigger": "firstJammer", "text": "That drum's jamming the link. Specials lock out while it's low." },
     { "id": "firstJammer-02", "trigger": "firstJammer", "text": "Kill the drum or get clear of its range. Don't wait on it." },
     { "id": "phaseHint-01", "trigger": "phaseHint", "text": "Phase step, right click or E, cuts through a crowd. Costs link, though." },
     { "id": "firstPhaseDenied-01", "trigger": "firstPhaseDenied", "text": "Not enough link for a phase. Give it a moment to refill." },

@@ -1,6 +1,6 @@
 {
   "max": 100,
-  "regen": 7,
+  "regen": 8,
   "low": {
     "threshold": 25,
     "restoreAt": 35

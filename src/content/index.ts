@@ -68,8 +68,18 @@ export interface WeaponsContent {
    * A short teleport toward the aim point: `distance` units, costs `cost` link,
    * deals `damage` to enemies within `pathRadius` of the path (plus their radius),
    * then `invuln` seconds of invulnerability. `cooldown` counts from the step.
+   * A step that would travel less than `minTravel` (blocked by a wall or pillar,
+   * even after sliding along it) is refused and costs nothing.
    */
-  phaseStep: { distance: number; cost: number; damage: number; pathRadius: number; invuln: number; cooldown: number };
+  phaseStep: {
+    distance: number;
+    cost: number;
+    damage: number;
+    pathRadius: number;
+    invuln: number;
+    cooldown: number;
+    minTravel: number;
+  };
 }
 
 export type EnemyKindName = 'rusher' | 'shooter' | 'jammer' | 'elite';
@@ -412,6 +422,7 @@ function validateWeapons(raw: unknown): WeaponsContent {
       pathRadius: r.num('phaseStep.pathRadius', { min: 0 }),
       invuln: r.num('phaseStep.invuln', { min: 0 }),
       cooldown: r.num('phaseStep.cooldown', { min: 0 }),
+      minTravel: r.num('phaseStep.minTravel', { min: 0 }),
     },
   };
 }
