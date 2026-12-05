@@ -13,11 +13,18 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: #0b0d12;
+        background: #0b0d13;
       }
+      /* Space beside the 16:9 game view (wide screens): the scene's night
+         background with a soft violet-blue glow, never plain black bars. Side
+         UI panels fill it later. */
       #app {
         position: fixed;
         inset: 0;
+        overflow: hidden;
+        background:
+          radial-gradient(ellipse 70% 90% at 50% 45%, #161a2a 0%, rgba(11, 13, 19, 0) 70%),
+          linear-gradient(180deg, #0e1119 0%, #0b0d13 55%, #090a0f 100%);
       }
     </style>
   </head>
