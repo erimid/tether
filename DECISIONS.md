@@ -217,3 +217,13 @@ UI:
 - The pilot explains the health top-up only once, in his first wave-cleared line.
 
 Not in this milestone by design: touch controls, phone layouts, music, more than one room.
+
+## Milestone 1 playtest (Eric, 2026-12-05)
+
+- **Is it fun for 10 minutes?** "It's a good start. The combat is pretty fun."
+- **Can you read the fight in the dark?** "Yes, the light levels are fine right now."
+- **Does the link add something Hades doesn't have?** Not yet. "It's basically just a mana bar that refills on its own unless you get close to an enemy that drains it. There's no real twist here, just mana/stamina bars with a new name."
+- **Which penalty mode wins?** None: "Not a big fan of any of the penalty modes so far."
+- **Other:** "The main character model needs a significant improvement in quality and better combat animations."
+
+Feeds Milestone 2 planning: the link needs a real twist (being redesigned with Eric), and the replica needs a proper model and combat animations.
