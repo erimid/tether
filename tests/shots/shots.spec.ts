@@ -66,3 +66,86 @@ test('resizing mid-fight keeps the view at most 16:9 and on screen', async ({ pa
   }
   await page.screenshot({ path: 'screenshots/resized-1600x500.png' });
 });
+
+// ---- input (Task 7): drive the game with real key presses and clicks ----------
+// Uses the `?showcase` hooks (src/debug/showcase.ts): god mode, one enemy of each
+// kind, `window.__tether` for the live state and an event log, and `freezeOn`
+// to stop the sim on the step an event happened so the shot catches it.
+type Tether = { state: { player: { pos: { x: number; z: number } }; link: { value: number } }; log: { type: string }[] };
+const tether = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => (window as unknown as { __tether: Tether }).__tether);
+
+async function viewCentre(page: import('@playwright/test').Page): Promise<{ x: number; y: number }> {
+  const v = (await page.locator('canvas.game-view').boundingBox())!;
+  return { x: v.x + v.width / 2, y: v.y + v.height / 2 };
+}
+
+test('W moves the player up the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?showcase');
+  await page.waitForTimeout(500);
+  const before = (await tether(page)).state.player.pos;
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(500);
+  await page.keyboard.up('KeyW');
+  // the player should now stand straight above the arena centre on screen
+  await page.screenshot({ path: 'screenshots/input-move-w-1280x720.png' });
+  const after = (await tether(page)).state.player.pos;
+  const dx = after.x - before.x;
+  const dz = after.z - before.z;
+  // up the screen is world (-1, -1)/√2 for the isometric camera
+  expect(Math.hypot(dx, dz)).toBeGreaterThan(0.5);
+  expect(dx).toBeLessThan(0);
+  expect(dz).toBeLessThan(0);
+  expect(Math.abs(dx - dz)).toBeLessThan(0.2 * Math.hypot(dx, dz));
+});
+
+test('a swing (left click toward the rusher)', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?showcase&freezeOn=swing');
+  await page.waitForTimeout(1200);
+  const c = await viewCentre(page);
+  // the rusher comes in from the player's screen-left
+  await page.mouse.move(c.x - 160, c.y + 30);
+  await page.mouse.down();
+  await page.waitForFunction(() => (window as unknown as { __tether: Tether }).__tether.log.some((e) => e.type === 'swing'));
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: 'screenshots/input-swing-1280x720.png' });
+  expect(errors).toEqual([]);
+});
+
+test('a phase step (E toward the mouse)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?showcase&freezeOn=phase');
+  await page.waitForTimeout(1200);
+  const c = await viewCentre(page);
+  await page.mouse.move(c.x + 260, c.y - 60);
+  const before = (await tether(page)).state;
+  expect(before.link.value).toBeGreaterThan(35);
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(() => (window as unknown as { __tether: Tether }).__tether.log.some((e) => e.type === 'phase'));
+  await page.waitForTimeout(150);
+  const t = await tether(page);
+  expect(t.log.filter((e) => e.type === 'phase')).toHaveLength(1);
+  await page.screenshot({ path: 'screenshots/input-phase-1280x720.png' });
+});
+
+test('low link: drift moves the player, phase step is denied once per press', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?showcase=lowlink');
+  await page.waitForTimeout(300);
+  const start = (await tether(page)).state.player.pos;
+  await page.waitForTimeout(1500);
+  const drifted = (await tether(page)).state.player.pos;
+  // no key held, yet the low-link drift has nudged the player
+  expect(Math.hypot(drifted.x - start.x, drifted.z - start.z)).toBeGreaterThan(0.2);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(400);
+  const t = await tether(page);
+  expect(t.log.filter((e) => e.type === 'phaseDenied')).toHaveLength(1);
+  expect(t.log.filter((e) => e.type === 'phase')).toHaveLength(0);
+  await page.screenshot({ path: 'screenshots/input-lowlink-1280x720.png' });
+});

@@ -2,10 +2,12 @@ import { VERSION, COMMIT } from './version';
 import { mountVersionBadge } from './ui/versionBadge';
 import { loadContent } from './content/index';
 import { createState, step } from './rules/step';
-import { applyShowcase } from './debug/showcase';
-import type { GameEvent, InputFrame } from './rules/types';
+import { controlModifiers } from './rules/link';
+import { applyShowcase, type Showcase } from './debug/showcase';
+import type { GameEvent } from './rules/types';
 import { startLoop } from './loop';
 import { createRenderer } from './render/renderer';
+import { createInput } from './input/input';
 
 const app = document.getElementById('app');
 if (!app) throw new Error('Missing #app element');
@@ -19,21 +21,31 @@ const view = createRenderer(app, { spawnDuration: content.enemies.spawnDuration 
 // `?showcase` URL mode, for screenshots only: honoured by the dev server and
 // by `npm run shots` (built with `--mode shots`), never by the shipped build,
 // where this branch is constant-false and tree-shaken away.
-let frozen = false;
+let showcase: Showcase | null = null;
 if (import.meta.env.DEV || import.meta.env.MODE === 'shots') {
-  frozen = applyShowcase(state, content, location.search);
+  showcase = applyShowcase(state, content, location.search);
 }
+let frozen = showcase?.frozen ?? false;
 
-// Input is idle until the input task: stand still, aim right, press nothing.
-const idle: InputFrame = { move: { x: 0, z: 0 }, aim: { x: state.player.pos.x + 1, z: state.player.pos.z }, attack: false, dash: false, phase: false };
+// Keyboard and mouse. Screen points are client px (x = clientX, z = clientY);
+// the renderer projects them onto the floor. Until the mouse moves, the player
+// keeps aiming the way they face.
+const input = createInput(app, (p) => view.screenToFloor(p.x, p.z), {
+  fallbackAim: () => ({ x: state.player.pos.x + state.player.facing.x, z: state.player.pos.z + state.player.facing.z }),
+});
 
 // Events from every step since the last frame, handed to render once.
 let pending: GameEvent[] = [];
 startLoop(
   (dt) => {
     if (frozen) return;
-    idle.aim = { x: state.player.pos.x + 1, z: state.player.pos.z };
-    pending.push(...step(state, idle, dt, content));
+    // input.frame() is called exactly once per sim step, so each press is used once
+    const events = step(state, input.frame(controlModifiers(state, content)), dt, content);
+    pending.push(...events);
+    if (showcase) {
+      showcase.afterStep(state, events);
+      if (showcase.freezeOn && events.some((e) => e.type === showcase!.freezeOn)) frozen = true;
+    }
   },
   (alpha) => {
     const events = pending;
