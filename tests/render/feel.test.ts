@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { feelFromEvents, flickerDip, linkLowness, rayLength, Shake, VisualClock } from '../../src/render/feel';
 import { loadContent } from '../../src/content/index';
 import { createState, step } from '../../src/rules/step';
-import { parseSettings, loadSettings, saveSettings, SETTINGS_KEY } from '../../src/settings';
+import { LEGACY_SETTINGS_KEY, loadSave, SAVE_KEY, writeSave, defaultSave } from '../../src/save/save';
 import type { GameEvent } from '../../src/rules/types';
 
 const c = loadContent();
@@ -117,19 +117,31 @@ describe('screen shake', () => {
   });
 });
 
-describe('settings (tether.settings)', () => {
+// Settings now live in the save (src/save/save.ts, Task 11); the old
+// `tether.settings` key is read as the defaults when there is no save yet.
+// These keep the Task 8/10 guarantees for shake and volume through that path.
+function legacyStore(text: string | null) {
+  const data = new Map<string, string>();
+  if (text !== null) data.set(LEGACY_SETTINGS_KEY, text);
+  return { data, getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+}
+const shakeVol = (store: ReturnType<typeof legacyStore>) => {
+  const st = loadSave(store).settings;
+  return { shake: st.shake, volume: st.volume };
+};
+
+describe('settings (shake, kept in the save)', () => {
   it('defaults to shake on for missing, garbled or wrong-typed data', () => {
-    for (const text of [null, undefined, '', 'not json', '[]', '{"shake":"no"}', 'null', '42']) {
-      expect(parseSettings(text)).toEqual({ shake: true, volume: 0.7 });
+    for (const text of [null, '', 'not json', '[]', '{"shake":"no"}', 'null', '42']) {
+      expect(shakeVol(legacyStore(text))).toEqual({ shake: true, volume: 0.7 });
     }
   });
   it('reads a stored choice and round-trips through a store', () => {
-    expect(parseSettings('{"shake":false}')).toEqual({ shake: false, volume: 0.7 });
-    const data = new Map<string, string>();
-    const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
-    saveSettings({ shake: false, volume: 0.3 }, store);
-    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ shake: false, volume: 0.3 });
-    expect(loadSettings(store)).toEqual({ shake: false, volume: 0.3 });
+    expect(shakeVol(legacyStore('{"shake":false}'))).toEqual({ shake: false, volume: 0.7 });
+    const store = legacyStore(null);
+    writeSave({ ...defaultSave(), settings: { ...defaultSave().settings, shake: false, volume: 0.3 } }, store);
+    expect(JSON.parse(store.data.get(SAVE_KEY)!).settings).toMatchObject({ shake: false, volume: 0.3 });
+    expect(shakeVol(store)).toEqual({ shake: false, volume: 0.3 });
   });
   it('survives a store that throws or is missing', () => {
     const broken = {
@@ -140,18 +152,18 @@ describe('settings (tether.settings)', () => {
         throw new Error('full');
       },
     };
-    expect(loadSettings(broken)).toEqual({ shake: true, volume: 0.7 });
-    expect(() => saveSettings({ shake: false, volume: 0.3 }, broken)).not.toThrow();
-    expect(loadSettings(null)).toEqual({ shake: true, volume: 0.7 });
+    expect(loadSave(broken).settings.shake).toBe(true);
+    expect(() => writeSave(defaultSave(), broken)).not.toThrow();
+    expect(loadSave(null).settings.shake).toBe(true);
   });
 });
 
 describe('volume setting', () => {
   it('clamps and defaults', () => {
-    expect(parseSettings('{"volume":5}').volume).toBe(1);
-    expect(parseSettings('{"volume":-1}').volume).toBe(0);
-    expect(parseSettings('{"volume":"loud"}').volume).toBe(0.7);
-    expect(parseSettings('{"shake":false}').volume).toBe(0.7);
+    expect(shakeVol(legacyStore('{"volume":5}')).volume).toBe(1);
+    expect(shakeVol(legacyStore('{"volume":-1}')).volume).toBe(0);
+    expect(shakeVol(legacyStore('{"volume":"loud"}')).volume).toBe(0.7);
+    expect(shakeVol(legacyStore('{"shake":false}')).volume).toBe(0.7);
   });
 });
 

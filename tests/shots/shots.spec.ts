@@ -71,6 +71,7 @@ test('pause menu (stats inside it on a window with no side room)', async ({ page
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'screenshots/ui-pause-1280x720.png' });
+  await page.screenshot({ path: 'screenshots/ui-pause-after-1280x720.png' });
 });
 
 test('pause menu on an ultrawide keeps the side panels lit', async ({ page }) => {
@@ -338,4 +339,62 @@ test('combo hit 3 leaves a bigger slash arc', async ({ page }) => {
   await page.waitForFunction(() => (window as unknown as { __tether: Tether }).__tether.log.filter((e) => e.type === 'swing').length === 3);
   await page.waitForTimeout(400);
   await page.screenshot({ path: 'screenshots/fx-slash-finisher-1280x720.png' });
+});
+
+// ---- Task 11: debug panel and save codes ----
+for (const size of [
+  { width: 1280, height: 720 },
+  { width: 1024, height: 600 },
+  { width: 3440, height: 1440 },
+]) {
+  test(`debug panel open at ${size.width}x${size.height} stays inside the window`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setViewportSize(size);
+    await page.goto('/?showcase=encounter4&hp=62&link=58');
+    await page.waitForTimeout(1500);
+    await page.keyboard.press('Control+Shift+KeyD');
+    const panel = page.locator('.debug');
+    await expect(panel).toBeVisible();
+    await panel.getByText('Live tuning').click();
+    await panel.getByText('link.json').click();
+    await page.waitForTimeout(500);
+    const b = (await panel.boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.y).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(size.width);
+    expect(b.y + b.height).toBeLessThanOrEqual(size.height);
+    await page.screenshot({ path: `screenshots/debug-panel-${size.width}x${size.height}.png` });
+    expect(errors).toEqual([]);
+  });
+}
+
+test('pause menu save code page, with a bad code rejected', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  await page.getByText('Click to start').click();
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Export / import save' }).click();
+  await page.getByRole('textbox', { name: 'Save code to load' }).fill('abc123');
+  await page.getByRole('button', { name: 'Load code' }).click();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: 'screenshots/ui-savecode-1280x720.png' });
+});
+
+test('pause menu at 1024x600 fits', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.goto('/');
+  await page.getByText('Click to start').click();
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  const card = (await page.locator('.menu__card').boundingBox())!;
+  expect(card.y).toBeGreaterThanOrEqual(0);
+  expect(card.y + card.height).toBeLessThanOrEqual(600);
+  // everything shows without scrolling, Restart included
+  const fits = await page.locator('.menu__card').evaluate((c) => c.scrollHeight <= c.clientHeight + 1 && c.scrollWidth <= c.clientWidth + 1);
+  expect(fits).toBe(true);
+  await expect(page.getByRole('button', { name: 'Restart run' })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: 'screenshots/ui-pause-1024x600.png' });
 });

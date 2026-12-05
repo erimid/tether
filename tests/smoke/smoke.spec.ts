@@ -128,8 +128,87 @@ test('no AudioContext before the first gesture; one after, with no console error
   await expect(slider).toBeVisible();
   await slider.fill('30');
   await expect(page.getByText('Volume: 30%')).toBeVisible();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tether.settings') ?? '{}').volume)).toBeCloseTo(0.3);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tether.save') ?? '{}').settings?.volume)).toBeCloseTo(0.3);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+});
+
+// Debug panel: hidden until Ctrl+Shift+D; spawning at the cursor works; typing
+// in a tuning field never moves the replica; it stays inside a small window.
+test('Ctrl+Shift+D opens the debug panel and a debug spawn works, with no console errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.goto('/');
+  await page.getByText('Click to start').click();
+  const panel = page.getByRole('complementary', { name: 'Debug panel' });
+  await expect(panel).toBeHidden();
+  await page.keyboard.press('Control+Shift+KeyD');
+  await expect(panel).toBeVisible();
+  const box = (await panel.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(1024);
+  expect(box.y + box.height).toBeLessThanOrEqual(600);
+
+  // once wave 1 is on the floor, only our spawns change the count (the replica isn't attacking)
+  await panel.getByRole('checkbox', { name: /God mode/ }).check();
+  const status = panel.locator('.debug__status');
+  await expect(status).toContainText('fighting', { timeout: 10_000 });
+  const count = async () => Number(/Enemies: (\d+)/.exec((await status.textContent()) ?? '')?.[1]);
+  const n0 = await count();
+  expect(n0).toBeGreaterThan(0);
+  await panel.getByRole('button', { name: 'rusher' }).click();
+  const v = (await page.locator('canvas.game-view').boundingBox())!;
+  await page.mouse.click(v.x + v.width * 0.35, v.y + v.height * 0.5);
+  await page.mouse.click(v.x + v.width * 0.3, v.y + v.height * 0.6);
+  await expect(status).toContainText(`Enemies: ${n0 + 2}`);
+  await page.keyboard.press('Escape'); // stops spawning, does not pause
+  await expect(page.getByText('Paused')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Kill all' }).click();
+  await panel.getByRole('button', { name: 'Trigger ship pull-away (10 s)' }).click();
+  await page.waitForTimeout(300);
+
+  // tuning: typing into a field edits the value and never reaches the game
+  await panel.getByText('Live tuning').click();
+  await panel.getByText('weapons.json').click();
+  const field = panel.getByRole('spinbutton', { name: 'weapons.json phaseStep.distance' });
+  await field.fill('');
+  await field.pressSequentially('7');
+  await expect(field).toHaveValue('7');
+  await page.keyboard.press('Control+Shift+KeyD');
+  await expect(panel).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+// A corrupt save code shows a friendly error and leaves the save as it was.
+test('importing a bad save code shows an error and keeps the save', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  await page.goto('/');
+  await page.getByText('Click to start').click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /Low-link penalty/ }).click();
+  await expect(page.getByRole('button', { name: 'Low-link penalty: Lock specials' })).toBeVisible();
+  const before = await page.evaluate(() => localStorage.getItem('tether.save'));
+  expect(JSON.parse(before!).settings.penalty).toBe('lockSpecials');
+  await page.getByRole('button', { name: 'Export / import save' }).click();
+  const code = await page.getByRole('textbox', { name: 'Your save code' }).inputValue();
+  expect(code.length).toBeGreaterThan(20);
+  await page.getByRole('textbox', { name: 'Save code to load' }).fill('this is not a save code');
+  await page.getByRole('button', { name: 'Load code' }).click();
+  await expect(page.getByRole('alert')).toContainText('not changed');
+  expect(await page.evaluate(() => localStorage.getItem('tether.save'))).toBe(before);
+  // a good code loads
+  await page.getByRole('textbox', { name: 'Save code to load' }).fill(code);
+  await page.getByRole('button', { name: 'Load code' }).click();
+  await expect(page.getByRole('alert')).toContainText('Save loaded');
   expect(errors).toEqual([]);
 });

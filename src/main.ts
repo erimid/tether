@@ -15,7 +15,8 @@ import { createCommsDirector, createCommsFeed } from './ui/comms';
 import { createMenus } from './ui/menus';
 import { restart } from './rules/step';
 import { createSfx } from './audio/sfx';
-import { getSettings, setVolume } from './settings';
+import { getSettings, onSaveChange, recordWin, setVolume } from './settings';
+import { createDebugPanel } from './ui/debug';
 
 const app = document.getElementById('app');
 if (!app) throw new Error('Missing #app element');
@@ -24,6 +25,8 @@ mountVersionBadge(app, VERSION, COMMIT);
 
 const content = loadContent();
 const state = createState(content);
+// the low-link penalty mode is a player setting, kept in the save
+state.settings.penalty = getSettings().penalty;
 const view = createRenderer(app, { content });
 
 // `?showcase` URL mode, for screenshots only: honoured by the dev server and
@@ -58,7 +61,7 @@ const sfx = createSfx(content.audio, getSettings().volume);
 const say = (t: Parameters<typeof directors.fire>[0]): void => feed.say(directors.fire(t));
 
 /** Run stats. The clock only runs while the sim does (not on the title or while paused). */
-const run = { time: 0, kills: 0 };
+const run = { time: 0, kills: 0, assisted: false };
 const stats = (): RunStats => ({
   time: run.time,
   kills: run.kills,
@@ -70,24 +73,48 @@ let holdFxAt: number | undefined;
 let freezeHits = 0;
 let said = { move: false, jammer: false };
 
+function restartRun(): void {
+  restart(state, content);
+  run.time = 0;
+  run.kills = 0;
+  run.assisted = state.settings.godMode;
+  pending = [];
+  sfx.stopLoops();
+  input.discardPresses();
+  menus.playing();
+}
+
 const menus = createMenus(app, {
   onStart: () => {
     input.discardPresses();
     say('intro');
   },
-  onRestart: () => {
-    restart(state, content);
-    run.time = 0;
-    run.kills = 0;
-    pending = [];
-    sfx.stopLoops();
-    input.discardPresses();
-    menus.playing();
-  },
+  onRestart: restartRun,
   onResume: () => input.discardPresses(),
-  onVolume: (v) => {
-    setVolume(v);
-    sfx.setVolume(v);
+  onVolume: (v) => setVolume(v),
+});
+// settings changed (pause menu, debug panel, or a loaded save code): apply them now
+onSaveChange((d) => {
+  state.settings.penalty = d.settings.penalty;
+  sfx.setVolume(d.settings.volume);
+});
+
+// Debug panel: Ctrl+Shift+D (hidden until then, on the live site too).
+const debug = createDebugPanel(app, {
+  state,
+  content,
+  toFloor: (x, y) => view.screenToFloor(x, y),
+  emit: (events) => {
+    pending.push(...events);
+    watchEvents(events);
+  },
+  restart: restartRun,
+  assisted: () => {
+    run.assisted = true;
+  },
+  jumped: () => {
+    // a jump out of a won or lost run puts the end screen away (pause stays paused)
+    if (menus.state === 'ended' || menus.state === 'playing') menus.playing();
   },
 });
 // Audio only starts on the player's first click or key press (no AudioContext before it).
@@ -134,6 +161,7 @@ function layoutUi(): void {
 
 // Events from every step since the last frame, handed to render once.
 let pending: GameEvent[] = showcase ? [...showcase.initialEvents] : [];
+let lastFrameAt = performance.now();
 startLoop(
   (dt) => {
     if (frozen || menus.blocking) return;
@@ -141,7 +169,12 @@ startLoop(
     const frame = input.frame(controlModifiers(state, content));
     const events = step(state, frame, dt, content);
     pending.push(...events);
-    watchComms(frame.move, events);
+    if (state.encounter.status !== 'victory' && state.encounter.status !== 'defeat') run.time += 1 / 60;
+    if (!said.move && (frame.move.x !== 0 || frame.move.z !== 0)) {
+      said.move = true;
+      say('firstMove');
+    }
+    watchEvents(events);
     if (showcase) {
       showcase.afterStep(state, events);
       if (showcase.freezeOn) {
@@ -152,6 +185,10 @@ startLoop(
     }
   },
   (alpha) => {
+    const now = performance.now();
+    debug.frame(now - lastFrameAt);
+    lastFrameAt = now;
+    debug.update();
     const events = pending;
     pending = [];
     // the pause menu suspends sound (loops included); the end screens keep their sting
@@ -179,13 +216,11 @@ startLoop(
   },
 );
 
-/** Turns what just happened into crew lines, and keeps the run stats and end screens in step. */
-function watchComms(move: { x: number; z: number }, events: GameEvent[]): void {
-  if (state.encounter.status !== 'victory' && state.encounter.status !== 'defeat') run.time += 1 / 60;
-  if (!said.move && (move.x !== 0 || move.z !== 0)) {
-    said.move = true;
-    say('firstMove');
-  }
+/**
+ * Turns what just happened (a step's events, or the debug panel's) into crew
+ * lines, and keeps the run stats, best results and end screens in step.
+ */
+function watchEvents(events: GameEvent[]): void {
   // first jammer on the floor: its lines, then the phase step hint right behind them
   // (phaseHint is also what encounter 3, the first with a jammer, brings)
   const jammerSeen = state.enemies.some((e) => e.kind === 'jammer' && e.state !== 'dead');
@@ -212,6 +247,8 @@ function watchComms(move: { x: number; z: number }, events: GameEvent[]): void {
         break;
       case 'victory':
         say('victory');
+        // runs helped by the debug panel (god mode, spawns, jumps...) don't count as clears
+        if (!run.assisted && !showcase) recordWin(run.time);
         menus.end('victory', stats());
         break;
       case 'defeat':
