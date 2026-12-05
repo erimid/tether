@@ -13,6 +13,9 @@ test('game loads with no console errors and shows the version', async ({ page })
   });
 
   await page.goto('/');
+  // the title screen blocks the game until the first click
+  await expect(page.getByText('Click to start')).toBeVisible();
+  await page.getByText('Click to start').click();
   await page.waitForTimeout(3000);
 
   expect(errors).toEqual([]);
@@ -43,6 +46,7 @@ test('keyboard and mouse controls run with no console errors', async ({ page }) 
   });
   page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
   await page.goto('/');
+  await page.getByText('Click to start').click();
   await page.waitForTimeout(500);
   const v = (await page.locator('canvas.game-view').boundingBox())!;
   await page.mouse.move(v.x + v.width * 0.7, v.y + v.height * 0.4);
@@ -57,5 +61,36 @@ test('keyboard and mouse controls run with no console errors', async ({ page }) 
   await page.keyboard.up('KeyW');
   await page.keyboard.up('KeyD');
   await page.waitForTimeout(300);
+  expect(errors).toEqual([]);
+});
+
+// The title screen blocks the sim; after the click the HUD and a comms line show,
+// Esc pauses (and the clock stops), and clicking a comms line never attacks.
+test('title, HUD, comms line and pause menu work with no console errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  await expect(page.locator('.hud__wave-n')).toHaveText('1 / 5');
+  await page.waitForTimeout(800);
+  // nothing has run behind the title: no comms line yet, still on the title
+  await expect(page.locator('.comms__line')).toHaveCount(0);
+  await page.getByText('Click to start').click();
+  await expect(page.locator('.comms__line--live')).toHaveCount(1);
+  await expect(page.locator('.comms__line--live')).toContainText('Morning, Captain');
+  await expect(page.locator('.hud__phase')).toHaveAttribute('data-ready', 'true');
+  // click the line away: it must not count as an attack and the line goes
+  await page.locator('.comms__line--live').click();
+  await expect(page.locator('.comms__line--live')).not.toContainText('Morning, Captain');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Paused')).toBeVisible();
+  await expect(page.getByText('Screen shake')).toBeVisible();
+  // 1280x720 has no side room, so the stats live in the pause menu
+  await expect(page.locator('.menu .stats')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Paused')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

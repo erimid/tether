@@ -13,7 +13,7 @@ export default defineConfig({
   fullyParallel: false,
   retries: 0,
   reporter: 'list',
-  timeout: 60_000,
+  timeout: 120_000,
   use: { baseURL: `http://localhost:${PORT}`, trace: 'off' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { executablePath, args: WEBGL_ARGS } } }],
   webServer: {

@@ -18,9 +18,10 @@ for (const size of SIZES) {
     });
     page.on('pageerror', (e) => errors.push(e.message));
     await page.setViewportSize(size);
-    await page.goto('/');
-    // intro (2 s) + spawn rise (0.8 s) + a moment of the fight
-    await page.waitForTimeout(4500);
+    // a representative mid-fight frame: encounter 4 on, HP and link partly used
+    // (god mode keeps HP there; an idle real run would just die by 0:07)
+    await page.goto('/?showcase=encounter4&hp=62&link=58');
+    await page.waitForTimeout(3500);
 
     const view = await page.locator('canvas.game-view').boundingBox();
     expect(view).not.toBeNull();
@@ -34,9 +35,96 @@ for (const size of SIZES) {
     await expect(page.getByText('needs WebGL')).toHaveCount(0);
 
     await page.screenshot({ path: `screenshots/${size.width}x${size.height}.png` });
+    await page.screenshot({ path: `screenshots/ui-after-${size.width}x${size.height}.png` });
+    // every UI panel is fully inside the window
+    for (const sel of ['.hud__meters', '.hud__wave', '.hud__phase', '.comms', '.side-panel', '.side__inner--info']) {
+      for (const el of await page.locator(sel).all()) {
+        const b = await el.boundingBox();
+        if (!b || b.width === 0) continue; // hidden (e.g. panels with no room)
+        expect(b.x, sel).toBeGreaterThanOrEqual(-0.5);
+        expect(b.y, sel).toBeGreaterThanOrEqual(-0.5);
+        expect(b.x + b.width, sel).toBeLessThanOrEqual(size.width + 0.5);
+        expect(b.y + b.height, sel).toBeLessThanOrEqual(size.height + 0.5);
+      }
+    }
+    // wide windows: comms in the left panel, controls and stats in the right; narrow: comms overlay
+    const wide = size.width > size.height * (16 / 9) + 460;
+    await expect(page.locator('#side-left .comms')).toHaveCount(wide ? 1 : 0);
+    await expect(page.locator('.comms-overlay .comms')).toHaveCount(wide ? 0 : 1);
     expect(errors).toEqual([]);
   });
 }
+
+// ---- UI (Task 9): title, pause, victory, defeat, comms overlay ----
+test('title screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: 'screenshots/ui-title-1280x720.png' });
+});
+
+test('pause menu (stats inside it on a window with no side room)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  await page.getByText('Click to start').click();
+  await page.waitForTimeout(3500);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'screenshots/ui-pause-1280x720.png' });
+});
+
+test('pause menu on an ultrawide keeps the side panels lit', async ({ page }) => {
+  await page.setViewportSize({ width: 2560, height: 1080 });
+  await page.goto('/?showcase=encounter4&hp=62&link=58');
+  await page.waitForTimeout(2500);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  const view = (await page.locator('canvas.game-view').boundingBox())!;
+  const scrim = (await page.locator('.menu--pause').boundingBox())!;
+  for (const k of ['x', 'y', 'width', 'height'] as const) expect(scrim[k], k).toBeCloseTo(view[k], 0);
+  expect(scrim.width).toBeLessThan(2560 - 400);
+  await page.screenshot({ path: 'screenshots/ui-pause-2560x1080.png' });
+});
+
+for (const kind of ['victory', 'defeat'] as const) {
+  test(`${kind} screen with time, kills and Restart`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/?showcase');
+    await page.waitForTimeout(1200);
+    await page.evaluate((k) => {
+      const st = (window as unknown as { __tether: { state: any } }).__tether.state;
+      if (k === 'victory') {
+        st.encounter.index = 4;
+        for (const e of st.enemies) e.state = 'dead';
+      } else {
+        st.settings.godMode = false;
+        st.player.hp = 0;
+      }
+    }, kind);
+    await page.getByRole('button', { name: 'Restart', exact: true }).waitFor({ timeout: 5000 });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `screenshots/ui-${kind}-1280x720.png` });
+    // Restart goes back to a fresh fight
+    await page.getByRole('button', { name: 'Restart', exact: true }).click();
+    await expect(page.locator('.menu')).toBeHidden();
+    await expect(page.locator('.hud__wave-n')).toHaveText('1 / 5');
+  });
+}
+
+test('comms overlay in a corner of the game view at 1024x600', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.goto('/');
+  await page.getByText('Click to start').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.comms-overlay .comms__line--live')).toBeVisible();
+  const { v, o } = await page.evaluate(() => {
+    const r = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+    return { v: r('canvas.game-view'), o: r('.comms-overlay .comms__line--live') };
+  });
+  expect(o.left).toBeGreaterThanOrEqual(v.left);
+  expect(o.bottom).toBeLessThanOrEqual(v.bottom);
+  await page.screenshot({ path: 'screenshots/ui-comms-overlay-1024x600.png' });
+});
 
 test('every enemy kind (showcase)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -52,9 +140,28 @@ test('enemies rising in (spawning state)', async ({ page }) => {
   await page.screenshot({ path: 'screenshots/spawning-1280x720.png' });
 });
 
+test('resizing while paused rebuilds the pause content and keeps the scrim on the view', async ({ page }) => {
+  await page.setViewportSize({ width: 2560, height: 1080 });
+  await page.goto('/?showcase=encounter4&hp=62&link=58');
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await expect(page.locator('.menu--pause .menu__info')).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(500);
+  await expect(page.locator('.menu--pause .menu__info')).toHaveCount(1);
+  const view = (await page.locator('canvas.game-view').boundingBox())!;
+  const scrim = (await page.locator('.menu--pause').boundingBox())!;
+  for (const k of ['x', 'y', 'width', 'height'] as const) expect(scrim[k], k).toBeCloseTo(view[k], 0);
+  await page.setViewportSize({ width: 2560, height: 1080 });
+  await page.waitForTimeout(500);
+  await expect(page.locator('.menu--pause .menu__info')).toHaveCount(0);
+});
+
 test('resizing mid-fight keeps the view at most 16:9 and on screen', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/');
+  await page.getByText('Click to start').click();
   await page.waitForTimeout(1000);
   for (const size of [{ width: 3440, height: 1440 }, { width: 1024, height: 600 }, { width: 1600, height: 500 }]) {
     await page.setViewportSize(size);

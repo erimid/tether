@@ -10,6 +10,7 @@ import weaponsJson from './weapons.json';
 import enemiesJson from './enemies.json';
 import encountersJson from './encounters.json';
 import fxJson from './fx.json';
+import commsJson from './comms.json';
 
 export interface Vec2Content { x: number; z: number }
 export interface PillarContent { pos: Vec2Content; r: number }
@@ -162,8 +163,30 @@ export interface FxContent {
   pullAway: { pulseHz: number; edgeOpacity: number; flickerDepth: number };
 }
 
+/** When a crew line may be spoken. The UI (src/ui/comms.ts) decides when each trigger fires. */
+export const COMMS_TRIGGERS = [
+  'intro',
+  'firstMove',
+  'firstTelegraph',
+  'firstJammer',
+  'phaseHint',
+  'firstPhaseDenied',
+  'pullAwayStart',
+  'waveCleared',
+  'victory',
+  'defeat',
+] as const;
+export type CommsTrigger = (typeof COMMS_TRIGGERS)[number];
+
+/** Tutorial lines spoken over comms by one crew member. Each line shows once per session. */
+export interface CommsContent {
+  speaker: { name: string; role: string };
+  lines: { id: string; trigger: CommsTrigger; text: string }[];
+}
+
 export interface Content {
   fx: FxContent;
+  comms: CommsContent;
   player: PlayerContent;
   link: LinkContent;
   weapons: WeaponsContent;
@@ -176,6 +199,7 @@ export type ContentSources = { [K in keyof Content]: unknown };
 
 const defaultSources: ContentSources = {
   fx: fxJson,
+  comms: commsJson,
   player: playerJson,
   link: linkJson,
   weapons: weaponsJson,
@@ -422,6 +446,26 @@ function validateEncounters(raw: unknown, player: PlayerContent, enemies: Enemie
   return { introDuration: r.num('introDuration', { min: 0 }), spawnPoints, list };
 }
 
+function validateComms(raw: unknown): CommsContent {
+  const file = 'comms.json';
+  const r = new Reader(file, raw);
+  const seen = new Set<string>();
+  const lines = r.arr('lines').map((_, i) => {
+    const q = `lines.${i}`;
+    const id = r.str(`${q}.id`);
+    if (seen.has(id)) throw new ContentError(file, `field "${q}.id" is used twice ("${id}")`);
+    seen.add(id);
+    const trigger = r.str(`${q}.trigger`);
+    if (!(COMMS_TRIGGERS as readonly string[]).includes(trigger)) {
+      throw new ContentError(file, `field "${q}.trigger" must be one of ${COMMS_TRIGGERS.join(', ')} (got "${trigger}")`);
+    }
+    const text = r.str(`${q}.text`);
+    if (text.trim() === '') throw new ContentError(file, `field "${q}.text" must not be empty`);
+    return { id, trigger: trigger as CommsTrigger, text };
+  });
+  return { speaker: { name: r.str('speaker.name'), role: r.str('speaker.role') }, lines };
+}
+
 function validateFx(raw: unknown): FxContent {
   const file = 'fx.json';
   const r = new Reader(file, raw);
@@ -511,6 +555,7 @@ export function loadContent(overrides: Partial<ContentSources> = {}): Content {
   const enemies = validateEnemies(src.enemies);
   return {
     fx: validateFx(src.fx),
+    comms: validateComms(src.comms),
     player,
     link: validateLink(src.link),
     weapons: validateWeapons(src.weapons),

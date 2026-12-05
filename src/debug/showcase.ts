@@ -20,6 +20,7 @@
 //   (2 jammers, 2 rushers, 3 shooters) spawns through the encounter rules, for
 //   the fight-readability screenshots (Task 8).
 // - `?showcase=pullaway`: the ship starts pulling away at once.
+// - `&hp=<n>&link=<n>`: start with that HP and link (a representative mid-fight HUD).
 // - `&penalty=fuzz|drift|lockSpecials`: the low-link penalty mode.
 // - `window.__tether` exposes the live state, an event log, and the settings
 //   (`settings.shake`, `setShakeEnabled(on)`) to the shot tests.
@@ -89,6 +90,10 @@ export function applyShowcase(state: GameState, content: Content, search: string
     state.link.value = LOW_LINK;
     state.link.low = true;
   }
+  // `&hp=<n>` / `&link=<n>`: start with the HP and link partly used, for UI shots
+  // that should look like a normal mid-fight frame (god mode keeps the HP there).
+  if (params.has('hp')) state.player.hp = Number(params.get('hp'));
+  if (params.has('link')) state.link.value = Number(params.get('link'));
   const log: { time: number; type: string }[] = [];
   (window as unknown as { __tether: unknown }).__tether = { state, log, settings: getSettings(), setShakeEnabled };
   return {

@@ -1,0 +1,124 @@
+// Crew comms: the tutorial. Lines from one crew member react to what the player
+// does; each line is shown once per session (restarting a run does not repeat them).
+// Lines queue, fade after a few seconds, can be dismissed with a click, and never
+// block input (the feed ignores the mouse everywhere except on the line itself).
+//
+// Two parts: `createCommsDirector` (pure: which lines to say, no DOM) and
+// `createCommsFeed` (the DOM). The feed lives in the left side panel on wide
+// screens and as a small overlay in the corner of the game view otherwise.
+import type { CommsContent, CommsTrigger } from '../content/index';
+
+export interface CommsLine {
+  id: string;
+  text: string;
+}
+
+/** Triggers that may fire again and again: each fire says only the next unused line. */
+const ONE_AT_A_TIME: ReadonlySet<CommsTrigger> = new Set(['waveCleared']);
+
+export interface CommsDirector {
+  /** The lines to say for this trigger (never one already said); empty once used up. */
+  fire(trigger: CommsTrigger): CommsLine[];
+}
+
+export function createCommsDirector(comms: CommsContent): CommsDirector {
+  const said = new Set<string>();
+  return {
+    fire(trigger) {
+      const fresh = comms.lines.filter((l) => l.trigger === trigger && !said.has(l.id));
+      const out = ONE_AT_A_TIME.has(trigger) ? fresh.slice(0, 1) : fresh;
+      for (const l of out) said.add(l.id);
+      return out.map(({ id, text }) => ({ id, text }));
+    },
+  };
+}
+
+/** How long a line stays up (ms): shorter when more lines are waiting behind it. */
+export function lineDuration(text: string, waiting: number): number {
+  const base = 2600 + text.length * 35;
+  return waiting > 0 ? Math.max(2800, base * 0.7) : base;
+}
+
+export interface CommsFeed {
+  /** The element to place in a host (side panel or overlay). */
+  el: HTMLElement;
+  say(lines: CommsLine[]): void;
+  /** Panel: header, and dimmed history stays. Overlay: only the live line shows. */
+  setMode(mode: 'panel' | 'overlay'): void;
+  dispose(): void;
+}
+
+const MAX_HISTORY = 7;
+const GAP_MS = 350;
+
+export function createCommsFeed(comms: CommsContent): CommsFeed {
+  const el = document.createElement('section');
+  el.className = 'comms comms--panel';
+  el.setAttribute('aria-label', 'Crew comms');
+  const initial = comms.speaker.name.charAt(0).toUpperCase();
+  el.innerHTML = `
+    <header class="comms__head">
+      <span class="comms__avatar" aria-hidden="true"></span>
+      <span class="comms__who"><b class="comms__name"></b><span class="comms__role"></span></span>
+      <span class="comms__tag">COMMS</span>
+    </header>
+    <ul class="comms__feed" aria-live="polite"></ul>
+    <p class="comms__idle">Channel open. Standing by.</p>`;
+  el.querySelector('.comms__avatar')!.textContent = initial;
+  el.querySelector('.comms__name')!.textContent = comms.speaker.name;
+  el.querySelector('.comms__role')!.textContent = comms.speaker.role;
+  const feed = el.querySelector<HTMLUListElement>('.comms__feed')!;
+
+  const queue: CommsLine[] = [];
+  let active: { li: HTMLLIElement; timer: number } | null = null;
+  let gapTimer = 0;
+
+  const retire = (): void => {
+    if (!active) return;
+    clearTimeout(active.timer);
+    active.li.classList.remove('comms__line--live');
+    active.li.classList.add('comms__line--old');
+    active = null;
+    while (feed.children.length > MAX_HISTORY) feed.firstElementChild?.remove();
+    el.classList.toggle('comms--talking', false);
+    gapTimer = window.setTimeout(next, GAP_MS);
+  };
+
+  const next = (): void => {
+    gapTimer = 0;
+    if (active) return;
+    const line = queue.shift();
+    if (!line) return;
+    const li = document.createElement('li');
+    li.className = 'comms__line comms__line--live';
+    li.dataset.line = line.id;
+    li.title = 'Click to dismiss';
+    const who = document.createElement('b');
+    who.textContent = comms.speaker.name;
+    const text = document.createElement('span');
+    text.textContent = line.text;
+    li.append(who, text);
+    li.addEventListener('click', retire);
+    feed.appendChild(li);
+    el.classList.add('comms--talking');
+    el.classList.add('comms--has-lines');
+    active = { li, timer: window.setTimeout(retire, lineDuration(line.text, queue.length)) };
+  };
+
+  return {
+    el,
+    say(lines) {
+      queue.push(...lines);
+      if (!active && !gapTimer) next();
+    },
+    setMode(mode) {
+      el.classList.toggle('comms--panel', mode === 'panel');
+      el.classList.toggle('comms--overlay', mode === 'overlay');
+    },
+    dispose() {
+      clearTimeout(gapTimer);
+      if (active) clearTimeout(active.timer);
+      el.remove();
+    },
+  };
+}

@@ -1,0 +1,20 @@
+{
+  "speaker": { "name": "Ash", "role": "Pilot" },
+  "lines": [
+    { "id": "intro-01", "trigger": "intro", "text": "Morning, Captain. Use WASD to move your replica around the hold." },
+    { "id": "intro-02", "trigger": "intro", "text": "Mouse to aim, left click to swing the arc cutter. Give it a go." },
+    { "id": "firstMove-01", "trigger": "firstMove", "text": "Good, it's responding. Loose hands, Captain. Let it find its feet." },
+    { "id": "firstTelegraph-01", "trigger": "firstTelegraph", "text": "Watch the floor markings. That glow means something's winding up." },
+    { "id": "firstTelegraph-02", "trigger": "firstTelegraph", "text": "Dash out with Space or Shift before it lands. Timing's everything." },
+    { "id": "firstJammer-01", "trigger": "firstJammer", "text": "That drum's jamming the link. Controls go sloppy, specials lock out." },
+    { "id": "firstJammer-02", "trigger": "firstJammer", "text": "Kill the drum or get clear of its range. Don't wait on it." },
+    { "id": "phaseHint-01", "trigger": "phaseHint", "text": "Phase step, right click or E, cuts through a crowd. Costs link, though." },
+    { "id": "firstPhaseDenied-01", "trigger": "firstPhaseDenied", "text": "Not enough link for a phase. Give it a moment to refill." },
+    { "id": "pullAwayStart-01", "trigger": "pullAwayStart", "text": "Ship's got to pull away. Link's draining, we've got ten seconds." },
+    { "id": "pullAwayStart-02", "trigger": "pullAwayStart", "text": "Grab what you can now. I can't hold the link much longer." },
+    { "id": "waveCleared-01", "trigger": "waveCleared", "text": "Clean sweep. Breathe a second, you've earned it." },
+    { "id": "waveCleared-02", "trigger": "waveCleared", "text": "Solid work. Next lot's on the way, don't get comfortable." },
+    { "id": "victory-01", "trigger": "victory", "text": "That's the lot cleared. Tight work, Captain. Let's get home." },
+    { "id": "defeat-01", "trigger": "defeat", "text": "Body's wrecked, but you're fine. Shake it off, we'll go again." }
+  ]
+}

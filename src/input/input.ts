@@ -45,6 +45,8 @@ export interface InputOptions {
 export interface Input {
   /** Builds the InputFrame for the next sim step. Call exactly once per step. */
   frame(mods: ControlModifiers): InputFrame;
+  /** Drops presses made while the sim was not running (pause, title) so they don't fire on resume. Held keys stay held. */
+  discardPresses(): void;
   dispose(): void;
 }
 
@@ -95,6 +97,12 @@ function isTyping(t: EventTarget | null): boolean {
   return el.isContentEditable === true || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
 }
 
+/** True when the key event came from a focused button. */
+function isButton(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  return !!el && typeof el.tagName === 'string' && el.tagName === 'BUTTON';
+}
+
 /** True when a click on this element is meant for UI (a button, link, field), not an attack. */
 function isUiControl(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -134,6 +142,8 @@ export function createInput(el: HTMLElement, toWorld: ToWorld, opts: InputOption
   const onKeyDown = (ev: Event): void => {
     const e = ev as KeyboardEvent;
     if (isTyping(e.target)) return;
+    // Space on a focused button presses that button (Restart, Resume...), it must not also dash
+    if (isButton(e.target) && (e.code === 'Space' || e.code === 'Enter')) return;
     // leave browser and debug shortcuts (Ctrl+Shift+D, Ctrl+R, ...) alone
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (NO_DEFAULT.has(e.code)) e.preventDefault();
@@ -255,6 +265,11 @@ export function createInput(el: HTMLElement, toWorld: ToWorld, opts: InputOption
       if (l > 1) move = { x: move.x / l, z: move.z / l };
 
       return { move, aim: raw.aim ?? fallback(), attack, dash, phase };
+    },
+    discardPresses() {
+      attackClicked = false;
+      dashPressed = false;
+      phasePressed = false;
     },
     dispose() {
       win.removeEventListener('keydown', onKeyDown);
