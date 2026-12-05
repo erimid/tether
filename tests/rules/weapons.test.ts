@@ -1,0 +1,417 @@
+import { describe, it, expect } from 'vitest';
+import { loadContent } from '../../src/content/index';
+import { createState, step } from '../../src/rules/step';
+import { updateWeapons, damageEnemy } from '../../src/rules/weapons';
+import type { Enemy, GameEvent, GameState, InputFrame, Vec2 } from '../../src/rules/types';
+
+const content = loadContent();
+const DT = 1 / 60;
+
+function input(aim: Vec2, extra: Partial<InputFrame> = {}): InputFrame {
+  return { move: { x: 0, z: 0 }, aim, attack: false, dash: false, phase: false, ...extra };
+}
+
+/** A state with no pillars, the player at `pos`. */
+function clearState(pos: Vec2 = { x: 8, z: 6 }): GameState {
+  const s = createState(content);
+  s.arena.pillars = [];
+  s.player.pos = { ...pos };
+  return s;
+}
+
+function addEnemy(s: GameState, pos: Vec2, extra: Partial<Enemy> = {}): Enemy {
+  const e: Enemy = {
+    id: s.nextId++,
+    kind: 'rusher',
+    pos: { ...pos },
+    hp: 1000,
+    maxHp: 1000,
+    radius: 0.4,
+    state: 'chase',
+    t: 0,
+    aimDir: { x: 1, z: 0 },
+    ...extra,
+  };
+  s.enemies.push(e);
+  return e;
+}
+
+/** Runs updateWeapons for `frames` fixed steps; returns events tagged with the frame they happened on. */
+function run(s: GameState, frames: number, make: (i: number) => InputFrame): { frame: number; e: GameEvent }[] {
+  const out: { frame: number; e: GameEvent }[] = [];
+  for (let i = 0; i < frames; i++) {
+    s.time += DT;
+    for (const e of updateWeapons(s, make(i), DT, content)) out.push({ frame: i, e });
+  }
+  return out;
+}
+
+const RIGHT = { x: 30, z: 6 }; // aim far to +x from the usual player spawn
+const swings = (ev: { e: GameEvent }[]) =>
+  ev.flatMap(({ e }) => (e.type === 'swing' ? [e.step] : []));
+const hits = (ev: { e: GameEvent }[]) =>
+  ev.flatMap(({ e }) => (e.type === 'hit' ? [e] : []));
+
+describe('weapons content', () => {
+  it('weapons.json has the starting values', () => {
+    expect(content.weapons).toEqual({
+      arcCutter: {
+        damage: [10, 10, 18],
+        arcDeg: 110,
+        range: 1.6,
+        betweenHits: 0.12,
+        chainWindow: 0.45,
+        recovery: 0.35,
+        finisherKnockback: 1.5,
+      },
+      phaseStep: { distance: 5, cost: 35, damage: 25, pathRadius: 0.8, invuln: 0.25, cooldown: 1 },
+    });
+  });
+
+  it('loadContent names weapons.json and the missing field', () => {
+    const w = JSON.parse(JSON.stringify(content.weapons)) as { phaseStep: Record<string, unknown> };
+    delete w.phaseStep.cost;
+    expect(() => loadContent({ weapons: w })).toThrow(/weapons\.json.*phaseStep\.cost/);
+  });
+
+  it('loadContent rejects a combo that is not exactly 3 hits', () => {
+    const w = JSON.parse(JSON.stringify(content.weapons)) as { arcCutter: { damage: number[] } };
+    w.arcCutter.damage = [10, 10];
+    expect(() => loadContent({ weapons: w })).toThrow(/weapons\.json.*arcCutter\.damage/);
+  });
+});
+
+describe('arc cutter', () => {
+  it('combo deals 10,10,18 in sequence', () => {
+    const s = clearState();
+    const e = addEnemy(s, { x: 9.2, z: 6 });
+    const ev = run(s, 30, () => input(RIGHT, { attack: true }));
+    expect(swings(ev)).toEqual([1, 2, 3]);
+    expect(hits(ev).map((h) => h.damage)).toEqual([10, 10, 18]);
+    expect(hits(ev).every((h) => h.targetId === e.id)).toBe(true);
+    expect(e.hp).toBe(1000 - 38);
+  });
+
+  it('holding attack for 1s swings 1,2,3, recovers, then starts again; never more than one swing per gap', () => {
+    const s = clearState();
+    const ev = run(s, 60, () => input(RIGHT, { attack: true }));
+    const sw = ev.filter(({ e }) => e.type === 'swing');
+    expect(swings(ev)).toEqual([1, 2, 3, 1, 2, 3]);
+    const times = sw.map(({ frame }) => frame * DT);
+    for (let i = 1; i < times.length; i++) {
+      const gap = times[i] - times[i - 1];
+      const afterFinisher = swings(ev)[i - 1] === 3;
+      expect(gap).toBeGreaterThanOrEqual((afterFinisher ? 0.35 : 0.12) - 1e-9);
+      expect(gap).toBeLessThan((afterFinisher ? 0.35 : 0.12) + DT + 1e-9);
+    }
+  });
+
+  it('holding attack for 0.5s gives exactly hits 1,2,3 then recovery', () => {
+    const s = clearState();
+    const ev = run(s, 30, () => input(RIGHT, { attack: true }));
+    expect(swings(ev)).toEqual([1, 2, 3]);
+  });
+
+  it('a tap during the between-hits gap is buffered and lands when the gap ends', () => {
+    const s = clearState();
+    const ev = run(s, 30, (i) => input(RIGHT, { attack: i === 0 || i === 3 }));
+    const sw = ev.filter(({ e }) => e.type === 'swing');
+    expect(swings(ev)).toEqual([1, 2]);
+    expect(sw[1].frame * DT).toBeGreaterThanOrEqual(0.12 - 1e-9);
+    expect(sw[1].frame * DT).toBeLessThan(0.12 + DT);
+  });
+
+  it('a tap during recovery after hit 3 is dropped', () => {
+    const s = clearState();
+    // hits at frames 0, 8, 16; tap at frame 20 is inside the 0.35s recovery
+    const ev = run(s, 60, (i) => input(RIGHT, { attack: i === 0 || i === 8 || i === 16 || i === 20 }));
+    expect(swings(ev)).toEqual([1, 2, 3]);
+  });
+
+  it('combo resets after 0.45s idle', () => {
+    const s = clearState();
+    // hit 1, wait 0.5s, press again: starts over at hit 1
+    const late = run(s, 40, (i) => input(RIGHT, { attack: i === 0 || i === 30 }));
+    expect(swings(late)).toEqual([1, 1]);
+    // control: pressing again after 0.3s chains into hit 2
+    const s2 = clearState();
+    const soon = run(s2, 40, (i) => input(RIGHT, { attack: i === 0 || i === 18 }));
+    expect(swings(soon)).toEqual([1, 2]);
+  });
+
+  it('swing only hits enemies inside 110° arc and 1.6u', () => {
+    const s = clearState({ x: 8, z: 6 });
+    const at = (deg: number, dist: number) => ({
+      x: 8 + dist * Math.cos((deg * Math.PI) / 180),
+      z: 6 + dist * Math.sin((deg * Math.PI) / 180),
+    });
+    const ahead = addEnemy(s, at(0, 1.2));
+    const edge50 = addEnemy(s, at(50, 1.5));
+    const edgeNeg50 = addEnemy(s, at(-50, 1.5));
+    const out60 = addEnemy(s, at(60, 1.2));
+    const behind = addEnemy(s, at(180, 1.0));
+    // range is measured to the enemy's edge: 1.9 - 0.4 = 1.5 is in reach, 2.1 - 0.4 = 1.7 is not
+    const reach = addEnemy(s, at(10, 1.9));
+    const tooFar = addEnemy(s, at(-10, 2.1));
+    const ev = run(s, 1, () => input(RIGHT, { attack: true }));
+    const hitIds = hits(ev).map((h) => h.targetId).sort();
+    expect(hitIds).toEqual([ahead.id, edge50.id, edgeNeg50.id, reach.id].sort());
+    for (const e of [out60, behind, tooFar]) expect(e.hp).toBe(1000);
+  });
+
+  it('swings toward the aim point, not a stale facing', () => {
+    const s = clearState();
+    s.player.facing = { x: 1, z: 0 };
+    const left = addEnemy(s, { x: 6.8, z: 6 });
+    const right = addEnemy(s, { x: 9.2, z: 6 });
+    run(s, 1, () => input({ x: 0, z: 6 }, { attack: true }));
+    expect(left.hp).toBe(990);
+    expect(right.hp).toBe(1000);
+  });
+
+  it('no double hit per swing', () => {
+    const s = clearState();
+    const e = addEnemy(s, { x: 9.2, z: 6 });
+    // one swing, then 0.4s of nothing: exactly one hit
+    const ev = run(s, 25, (i) => input(RIGHT, { attack: i === 0 }));
+    expect(hits(ev)).toHaveLength(1);
+    expect(e.hp).toBe(990);
+  });
+
+  it('does not hit dead or spawning enemies', () => {
+    const s = clearState();
+    const dead = addEnemy(s, { x: 9.2, z: 6 }, { state: 'dead', hp: 0 });
+    const spawning = addEnemy(s, { x: 9.2, z: 6.3 }, { state: 'spawning' });
+    const ev = run(s, 1, () => input(RIGHT, { attack: true }));
+    expect(hits(ev)).toHaveLength(0);
+    expect(dead.hp).toBe(0);
+    expect(spawning.hp).toBe(1000);
+  });
+
+  it('hit 3 knocks enemies back 1.5u away from the player; hits 1 and 2 do not', () => {
+    const s = clearState();
+    const e = addEnemy(s, { x: 9.2, z: 6 });
+    run(s, 16, () => input(RIGHT, { attack: true })); // hits 1 and 2
+    expect(e.pos).toEqual({ x: 9.2, z: 6 });
+    run(s, 1, () => input(RIGHT, { attack: true })); // hit 3
+    expect(e.pos.x).toBeCloseTo(10.7);
+    expect(e.pos.z).toBeCloseTo(6);
+  });
+
+  it('knockback stops at the arena edge and at a pillar edge', () => {
+    const s = clearState({ x: 14, z: 6 });
+    const wall = addEnemy(s, { x: 15.1, z: 6 });
+    run(s, 17, () => input({ x: 30, z: 6 }, { attack: true }));
+    expect(wall.pos.x).toBeCloseTo(16 - 0.4);
+
+    const s2 = clearState({ x: 8, z: 6 });
+    s2.arena.pillars = [{ pos: { x: 10.5, z: 6 }, r: 0.8 }];
+    const p = addEnemy(s2, { x: 9.2, z: 6 });
+    run(s2, 17, () => input(RIGHT, { attack: true }));
+    expect(p.pos.x).toBeCloseTo(10.5 - 0.8 - 0.4);
+    expect(Math.hypot(p.pos.x - 10.5, p.pos.z - 6)).toBeGreaterThanOrEqual(1.2 - 1e-6);
+  });
+
+  it('runs through step()', () => {
+    const s = clearState();
+    addEnemy(s, { x: 9.2, z: 6 });
+    const events = step(s, input(RIGHT, { attack: true }), DT, content);
+    expect(events).toContainEqual({ type: 'swing', step: 1 });
+    expect(events.some((e) => e.type === 'hit')).toBe(true);
+  });
+});
+
+describe('damageEnemy', () => {
+  it('emits hit, and enemyDied when hp reaches 0', () => {
+    const s = clearState();
+    const e = addEnemy(s, { x: 3, z: 3 }, { hp: 20, maxHp: 20, kind: 'shooter' });
+    expect(damageEnemy(s, e.id, 15, { x: 3, z: 3 })).toEqual([
+      { type: 'hit', targetId: e.id, damage: 15, pos: { x: 3, z: 3 } },
+    ]);
+    expect(e.hp).toBe(5);
+    const ev = damageEnemy(s, e.id, 15, { x: 3, z: 3 });
+    expect(ev).toEqual([
+      { type: 'hit', targetId: e.id, damage: 15, pos: { x: 3, z: 3 } },
+      { type: 'enemyDied', id: e.id, kind: 'shooter', pos: { x: 3, z: 3 } },
+    ]);
+    expect(e.state).toBe('dead');
+    expect(e.hp).toBe(0);
+  });
+
+  it('ignores dead, spawning and unknown enemies', () => {
+    const s = clearState();
+    const dead = addEnemy(s, { x: 3, z: 3 }, { state: 'dead', hp: 0 });
+    const spawning = addEnemy(s, { x: 3, z: 3 }, { state: 'spawning' });
+    expect(damageEnemy(s, dead.id, 10, dead.pos)).toEqual([]);
+    expect(damageEnemy(s, spawning.id, 10, spawning.pos)).toEqual([]);
+    expect(damageEnemy(s, 999, 10, { x: 0, z: 0 })).toEqual([]);
+    expect(spawning.hp).toBe(1000);
+  });
+
+  it('a swing that kills reports enemyDied once', () => {
+    const s = clearState();
+    const e = addEnemy(s, { x: 9.2, z: 6 }, { hp: 15 });
+    const ev = run(s, 30, () => input(RIGHT, { attack: true }));
+    expect(ev.filter(({ e: x }) => x.type === 'enemyDied')).toHaveLength(1);
+    expect(hits(ev)).toHaveLength(2);
+    expect(e.state).toBe('dead');
+  });
+});
+
+describe('phase step', () => {
+  it('phase step moves 5u toward aim and damages enemies along path', () => {
+    const s = clearState({ x: 3, z: 6 });
+    const onPath = addEnemy(s, { x: 5, z: 6.5 });
+    // within 0.8 of the path counting the enemy's radius: 1.1 - 0.4 = 0.7
+    const nearPath = addEnemy(s, { x: 6, z: 7.1 });
+    const offPath = addEnemy(s, { x: 6, z: 7.5 }); // 1.5 - 0.4 = 1.1
+    const pastEnd = addEnemy(s, { x: 9.5, z: 6 }); // 1.5 past the end
+    const behind = addEnemy(s, { x: 1.5, z: 6 });
+    const ev = run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
+    expect(s.player.pos.x).toBeCloseTo(8);
+    expect(s.player.pos.z).toBeCloseTo(6);
+    expect(s.link.value).toBe(65);
+    expect(ev.map(({ e }) => e)).toContainEqual({ type: 'phase', from: { x: 3, z: 6 }, to: { x: 8, z: 6 } });
+    expect(onPath.hp).toBe(975);
+    expect(nearPath.hp).toBe(975);
+    for (const e of [offPath, pastEnd, behind]) expect(e.hp).toBe(1000);
+    expect(hits(ev)).toHaveLength(2);
+    expect(s.player.invuln).toBeCloseTo(0.25);
+  });
+
+  it('goes the full 5u even when the aim point is closer', () => {
+    const s = clearState({ x: 3, z: 6 });
+    run(s, 1, () => input({ x: 4, z: 6 }, { phase: true }));
+    expect(s.player.pos.x).toBeCloseTo(8);
+  });
+
+  it('uses facing when aiming at the player', () => {
+    const s = clearState({ x: 8, z: 3 });
+    s.player.facing = { x: 0, z: 1 };
+    run(s, 1, () => input({ x: 8, z: 3 }, { phase: true }));
+    expect(s.player.pos.x).toBeCloseTo(8);
+    expect(s.player.pos.z).toBeCloseTo(8);
+  });
+
+  it('phase step denied below 35 link (event phaseDenied, link unchanged)', () => {
+    const s = clearState({ x: 3, z: 6 });
+    s.link.value = 34.9;
+    const ev = run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
+    expect(ev.map(({ e }) => e)).toEqual([{ type: 'phaseDenied' }]);
+    expect(s.link.value).toBe(34.9);
+    expect(s.player.pos).toEqual({ x: 3, z: 6 });
+  });
+
+  it('spamming phase step with too little link never drives link negative', () => {
+    const s = clearState({ x: 3, z: 6 });
+    s.link.value = 10;
+    const ev = run(s, 60, () => input({ x: 12, z: 6 }, { phase: true }));
+    expect(ev.every(({ e }) => e.type === 'phaseDenied')).toBe(true);
+    expect(ev).toHaveLength(60);
+    expect(s.link.value).toBe(10);
+  });
+
+  it('phase step works with exactly 35 link and leaves 0', () => {
+    const s = clearState({ x: 3, z: 6 });
+    s.link.value = 35;
+    run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
+    expect(s.link.value).toBe(0);
+    expect(s.player.pos.x).toBeCloseTo(8);
+  });
+
+  it('phase step denied while specials locked', () => {
+    const s = clearState({ x: 3, z: 6 });
+    s.link.value = 80;
+    s.link.low = true; // low link locks specials in every penalty mode
+    for (const penalty of ['drift', 'lockSpecials', 'fuzz'] as const) {
+      s.settings.penalty = penalty;
+      const ev = run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
+      expect(ev.map(({ e }) => e)).toEqual([{ type: 'phaseDenied' }]);
+      expect(s.link.value).toBe(80);
+      expect(s.player.pos).toEqual({ x: 3, z: 6 });
+    }
+  });
+
+  it('1s cooldown: pressing again too soon does nothing, silently', () => {
+    const s = clearState({ x: 2, z: 6 });
+    run(s, 1, () => input({ x: 30, z: 6 }, { phase: true }));
+    expect(s.player.pos.x).toBeCloseTo(7);
+    const soon = run(s, 58, () => input({ x: 30, z: 6 }, { phase: true }));
+    expect(soon).toEqual([]);
+    expect(s.player.pos.x).toBeCloseTo(7);
+    expect(s.link.value).toBe(65);
+    const later = run(s, 2, () => input({ x: 30, z: 6 }, { phase: true }));
+    expect(later.filter(({ e }) => e.type === 'phase')).toHaveLength(1);
+    expect(s.player.pos.x).toBeCloseTo(12);
+    expect(s.link.value).toBe(30);
+  });
+
+  it('phase step into a wall stops at the arena edge', () => {
+    const s = clearState({ x: 13, z: 6 });
+    run(s, 1, () => input({ x: 30, z: 6 }, { phase: true }));
+    expect(s.player.pos.x).toBeCloseTo(16 - 0.4);
+    const s2 = clearState({ x: 14, z: 10 });
+    run(s2, 1, () => input({ x: 30, z: 30 }, { phase: true }));
+    expect(s2.player.pos.x).toBeLessThanOrEqual(15.6 + 1e-9);
+    expect(s2.player.pos.z).toBeLessThanOrEqual(11.6 + 1e-9);
+  });
+
+  it('phase step into pillar stops at the pillar edge', () => {
+    const s = clearState({ x: 3, z: 6 });
+    s.arena.pillars = [{ pos: { x: 8, z: 6 }, r: 0.8 }];
+    run(s, 1, () => input({ x: 30, z: 6 }, { phase: true }));
+    expect(s.player.pos.x).toBeCloseTo(8 - 0.8 - 0.4);
+    expect(Math.hypot(s.player.pos.x - 8, s.player.pos.z - 6)).toBeGreaterThanOrEqual(1.2 - 1e-9);
+  });
+
+  it('phase step never tunnels through a pillar, and only damages up to where it stopped', () => {
+    const s = clearState({ x: 3, z: 6 });
+    s.arena.pillars = [{ pos: { x: 6, z: 6 }, r: 0.8 }];
+    const beyond = addEnemy(s, { x: 7.5, z: 6 });
+    run(s, 1, () => input({ x: 30, z: 6 }, { phase: true }));
+    expect(s.player.pos.x).toBeCloseTo(6 - 1.2);
+    expect(beyond.hp).toBe(1000);
+  });
+
+  it('a glancing phase past a pillar is not stopped', () => {
+    const s = clearState({ x: 3, z: 6 });
+    s.arena.pillars = [{ pos: { x: 6, z: 7.3 }, r: 0.8 }]; // 1.3 from the path, more than 0.8 + 0.4
+    run(s, 1, () => input({ x: 30, z: 6 }, { phase: true }));
+    expect(s.player.pos.x).toBeCloseTo(8);
+  });
+
+  it('from many starts and aims, never ends inside geometry or passes through a pillar', () => {
+    let seed = 12345;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let n = 0; n < 500; n++) {
+      const s = createState(content); // the real pillars
+      s.player.pos = { x: 0.4 + rand() * 15.2, z: 0.4 + rand() * 11.2 };
+      // start somewhere legal
+      if (s.arena.pillars.some((p) => Math.hypot(s.player.pos.x - p.pos.x, s.player.pos.z - p.pos.z) < p.r + 0.4)) continue;
+      const from = { ...s.player.pos };
+      const ev = run(s, 1, () => input({ x: rand() * 16, z: rand() * 12 }, { phase: true }));
+      const to = s.player.pos;
+      expect(ev.some(({ e }) => e.type === 'phase')).toBe(true);
+      expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeLessThanOrEqual(5 + 1e-6);
+      expect(to.x).toBeGreaterThanOrEqual(0.4 - 1e-9);
+      expect(to.x).toBeLessThanOrEqual(15.6 + 1e-9);
+      expect(to.z).toBeGreaterThanOrEqual(0.4 - 1e-9);
+      expect(to.z).toBeLessThanOrEqual(11.6 + 1e-9);
+      for (let k = 0; k <= 50; k++) {
+        const q = { x: from.x + ((to.x - from.x) * k) / 50, z: from.z + ((to.z - from.z) * k) / 50 };
+        for (const p of s.arena.pillars) {
+          expect(Math.hypot(q.x - p.pos.x, q.z - p.pos.z)).toBeGreaterThanOrEqual(p.r + 0.4 - 1e-6);
+        }
+      }
+    }
+  });
+
+  it('runs through step() and grants 0.25s of invulnerability', () => {
+    const s = clearState({ x: 3, z: 6 });
+    const events = step(s, input({ x: 12, z: 6 }, { phase: true }), DT, content);
+    expect(events.some((e) => e.type === 'phase')).toBe(true);
+    expect(s.player.invuln).toBeGreaterThan(0.2);
+    for (let i = 0; i < 15; i++) step(s, input({ x: 12, z: 6 }), DT, content);
+    expect(s.player.invuln).toBe(0);
+  });
+});

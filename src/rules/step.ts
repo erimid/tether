@@ -3,6 +3,7 @@
 import type { Content, GameEvent, GameState, InputFrame } from './types';
 import { movePlayer } from './movement';
 import { updateLink } from './link';
+import { updateWeapons } from './weapons';
 
 export function createState(content: Content): GameState {
   const pc = content.player;
@@ -16,7 +17,8 @@ export function createState(content: Content): GameState {
       radius: pc.radius,
       dash: { active: 0, cooldown: 0, dir: { x: 1, z: 0 } },
       invuln: 0,
-      combo: { step: 0, window: 0, cooldown: 0 },
+      combo: { step: 0, window: 0, cooldown: 0, queued: false },
+      phase: { cooldown: 0 },
     },
     enemies: [],
     projectiles: [],
@@ -35,8 +37,6 @@ export function createState(content: Content): GameState {
 // ---- STUBS: replaced by later tasks ---------------------------------------
 // Each takes (state, input, dt, content) and returns the events it produced.
 type RuleModule = (s: GameState, input: InputFrame, dt: number, c: Content) => GameEvent[];
-/** STUB (Task 4, weapons.ts): arc cutter combo and phase step. */
-const updateWeapons: RuleModule = () => [];
 /** STUB (Task 5, enemies.ts): enemy behaviour. */
 const updateEnemies: RuleModule = () => [];
 /** STUB (Task 5): projectile flight and hits. */

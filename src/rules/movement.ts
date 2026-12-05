@@ -31,6 +31,46 @@ export function resolveCollisions(s: GameState, pos: Vec2, radius: number): void
 }
 
 /**
+ * Swept move: slides a circle of `radius` from `from` along the unit vector `dir`
+ * for up to `distance`, stopping where it would first touch the arena edge or a
+ * pillar. Never passes through a pillar, however far it travels in one go, and
+ * never ends inside geometry. Moving away from a pillar it already touches is
+ * allowed. Returns the end point (a new object; `from` is not changed).
+ */
+export function sweepCircle(s: GameState, from: Vec2, dir: Vec2, distance: number, radius: number): Vec2 {
+  const EPS = 1e-9;
+  let t = Math.max(0, distance);
+  // arena: the centre must stay inside [radius, size - radius] on each axis
+  const lo = { x: radius, z: radius };
+  const hi = { x: s.arena.w - radius, z: s.arena.d - radius };
+  for (const k of ['x', 'z'] as const) {
+    if (dir[k] > EPS) t = Math.min(t, (hi[k] - from[k]) / dir[k]);
+    else if (dir[k] < -EPS) t = Math.min(t, (lo[k] - from[k]) / dir[k]);
+  }
+  t = Math.max(0, t);
+  // pillars: first contact of the ray with the pillar grown by `radius`
+  for (const p of s.arena.pillars) {
+    const R = p.r + radius;
+    const mx = from.x - p.pos.x;
+    const mz = from.z - p.pos.z;
+    const b = mx * dir.x + mz * dir.z; // < 0 means heading towards the centre
+    const cc = mx * mx + mz * mz - R * R;
+    if (b >= 0) continue;
+    if (cc <= 0) {
+      t = 0; // already touching and pushing in: don't move
+      continue;
+    }
+    const disc = b * b - cc;
+    if (disc <= 0) continue; // misses, or only grazes
+    const hit = -b - Math.sqrt(disc);
+    if (hit < t) t = Math.max(0, hit);
+  }
+  const end = { x: from.x + dir.x * t, z: from.z + dir.z * t };
+  resolveCollisions(s, end, radius); // floating-point safety: never end a hair inside
+  return end;
+}
+
+/**
  * Advances the player's facing, dash and position by `dt` seconds. Mutates `s`.
  * Dash: if pressed and off cooldown, the player travels `dash.distance` along the
  * move direction (or facing, with no move input) over `dash.duration`, ignoring

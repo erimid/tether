@@ -1,0 +1,19 @@
+{
+  "arcCutter": {
+    "damage": [10, 10, 18],
+    "arcDeg": 110,
+    "range": 1.6,
+    "betweenHits": 0.12,
+    "chainWindow": 0.45,
+    "recovery": 0.35,
+    "finisherKnockback": 1.5
+  },
+  "phaseStep": {
+    "distance": 5,
+    "cost": 35,
+    "damage": 25,
+    "pathRadius": 0.8,
+    "invuln": 0.25,
+    "cooldown": 1
+  }
+}
