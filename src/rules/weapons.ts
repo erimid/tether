@@ -65,7 +65,8 @@ const hittable = (s: GameState) => s.enemies.filter((e) => e.state !== 'dead' &&
  * A swing is instant: it hits each live enemy inside the arc once, the arc being
  * `arcDeg` wide around the aim direction (measured to the enemy's centre) with
  * `range` measured to the enemy's edge. Hit 3 knocks survivors `finisherKnockback`
- * away from the player, stopped by walls and pillars.
+ * (times the kind's `knockbackTaken` from enemies.json) away from the player,
+ * stopped by walls and pillars.
  *
  * Phase step: when pressed and off cooldown, it is denied (`phaseDenied`, link
  * unchanged) if specials are locked or the link is below `cost`. Otherwise it
@@ -125,9 +126,11 @@ function swing(s: GameState, input: InputFrame, c: Content): GameEvent[] {
     if (d - e.radius > cfg.range) continue;
     if (d > 1e-6 && (to.x * dir.x + to.z * dir.z) / d < cosHalf - EPS) continue;
     events.push(...damageEnemy(s, e.id, damage, e.pos));
-    if (next === 3 && e.state !== 'dead' && cfg.finisherKnockback > 0) {
+    // each enemy kind takes its own share of the knockback (enemies.json knockbackTaken)
+    const knockback = cfg.finisherKnockback * c.enemies.kinds[e.kind].knockbackTaken;
+    if (next === 3 && e.state !== 'dead' && knockback > 0) {
       const away = unit(to) ?? dir;
-      e.pos = sweepCircle(s, e.pos, away, cfg.finisherKnockback, e.radius);
+      e.pos = sweepCircle(s, e.pos, away, knockback, e.radius);
     }
   }
   return events;

@@ -1,0 +1,36 @@
+{
+  "spawnDuration": 0.8,
+  "kinds": {
+    "rusher": {
+      "hp": 30,
+      "speed": 4.5,
+      "radius": 0.4,
+      "knockbackTaken": 1,
+      "lunge": { "triggerRange": 2.2, "windup": 0.45, "distance": 3, "duration": 0.2, "damage": 12, "recover": 0.6 }
+    },
+    "shooter": {
+      "hp": 25,
+      "speed": 3,
+      "radius": 0.4,
+      "knockbackTaken": 1,
+      "keepAway": { "min": 5, "max": 7 },
+      "bolt": { "windup": 0.6, "speed": 9, "damage": 8, "cooldown": 1.6, "radius": 0.15, "life": 2.5 }
+    },
+    "jammer": {
+      "hp": 40,
+      "speed": 2,
+      "radius": 0.5,
+      "knockbackTaken": 1,
+      "keepAway": { "min": 4, "max": 6 },
+      "jam": { "radius": 4, "perSec": 15 }
+    },
+    "elite": {
+      "hp": 160,
+      "speed": 3.5,
+      "radius": 0.7,
+      "knockbackTaken": 0.3,
+      "lunge": { "triggerRange": 2.2, "windup": 0.6, "distance": 3, "duration": 0.2, "damage": 20, "recover": 0.6 },
+      "jam": { "radius": 3, "perSec": 10 }
+    }
+  }
+}

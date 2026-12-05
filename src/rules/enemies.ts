@@ -1,0 +1,270 @@
+// Enemy behaviour (rusher, shooter, jammer, elite) and enemy projectiles.
+// What each kind does comes from its sections in enemies.json (see
+// EnemyKindContent): `lunge` = melee rusher, `bolt` + `keepAway` = shooter,
+// `keepAway` alone = hangs back, `jam` = link-draining aura.
+import type { Content, Enemy, EnemyKind, GameEvent, GameState, Projectile, Vec2 } from './types';
+import type { EnemyKindContent } from '../content/index';
+import { hurtPlayer, resolveCollisions, sweepCircle } from './movement';
+import { jamAt } from './link';
+
+/** Timer and distance leftovers below this count as zero. */
+const EPS = 1e-9;
+
+function tick(t: number, dt: number): number {
+  const v = t - dt;
+  return v < EPS ? 0 : v;
+}
+
+function unit(v: Vec2): Vec2 | null {
+  const l = Math.hypot(v.x, v.z);
+  return l > 1e-6 ? { x: v.x / l, z: v.z / l } : null;
+}
+
+const active = (e: Enemy) => e.state !== 'spawning' && e.state !== 'dead';
+
+/**
+ * Adds a new enemy of `kind` at `pos` with a fresh id from `s.nextId`, in the
+ * `spawning` state for `spawnDuration` seconds (no collision, can't act or be
+ * hit), facing the player. Returns it.
+ */
+export function spawnEnemy(s: GameState, kind: EnemyKind, pos: Vec2, c: Content): Enemy {
+  const k = c.enemies.kinds[kind];
+  const e: Enemy = {
+    id: s.nextId++,
+    kind,
+    pos: { ...pos },
+    hp: k.hp,
+    maxHp: k.hp,
+    radius: k.radius,
+    state: 'spawning',
+    t: c.enemies.spawnDuration,
+    aimDir: unit({ x: s.player.pos.x - pos.x, z: s.player.pos.z - pos.z }) ?? { x: 1, z: 0 },
+  };
+  s.enemies.push(e);
+  return e;
+}
+
+/**
+ * Advances every enemy by `dt` seconds. Mutates `s`.
+ * - Dead enemies are removed first (their `enemyDied` event has already gone out).
+ * - `spawning` enemies only count down; when the timer ends they start chasing
+ *   from the next step. They don't move, jam, attack or collide.
+ * - Active enemies with `jam` drain the link (jamAt) while the player is in range.
+ * - Melee (`lunge`): chase -> windup (telegraph) -> attack (swept lunge, contact
+ *   damage at most once) -> recover -> chase. A lunge stops at the first wall or
+ *   pillar, and ends early when it hurts the player. An invulnerable player is
+ *   passed through unharmed.
+ * - Ranged (`bolt`): keeps its distance band; when no further than `keepAway.max`
+ *   it winds up (telegraph, standing still, tracking the player), fires a bolt
+ *   (`shot`, id = the shooter's id) at the player's position at that moment, then
+ *   keeps moving during a `cooldown`-long `recover`.
+ * - Every attack emits `telegraph` (with its windup duration) when its windup starts.
+ * - Finally active enemies are pushed apart from each other and out of the player
+ *   (simple pairwise separation), then kept inside the arena and out of pillars.
+ */
+export function updateEnemies(s: GameState, dt: number, c: Content): GameEvent[] {
+  const events: GameEvent[] = [];
+  s.enemies = s.enemies.filter((e) => e.state !== 'dead');
+
+  for (const e of s.enemies) {
+    if (e.state === 'spawning') {
+      e.t = tick(e.t, dt);
+      if (e.t === 0) e.state = 'chase';
+      continue;
+    }
+    const k = c.enemies.kinds[e.kind];
+    if (k.jam) jamAt(s, e.pos, k.jam.radius, k.jam.perSec, dt);
+    if (k.lunge) events.push(...melee(s, e, k, dt));
+    else events.push(...ranged(s, e, k, dt));
+  }
+
+  separate(s);
+  return events;
+}
+
+/** Distance and unit direction from the enemy to the player. */
+function toPlayer(s: GameState, e: Enemy): { d: number; dir: Vec2 } {
+  const v = { x: s.player.pos.x - e.pos.x, z: s.player.pos.z - e.pos.z };
+  return { d: Math.hypot(v.x, v.z), dir: unit(v) ?? { ...e.aimDir } };
+}
+
+function telegraph(e: Enemy, duration: number): GameEvent {
+  return { type: 'telegraph', id: e.id, kind: e.kind, duration };
+}
+
+/** Walks `distance` along `dir`, then resolves collisions. */
+function walk(s: GameState, e: Enemy, dir: Vec2, distance: number): void {
+  if (distance <= 0) return;
+  e.pos.x += dir.x * distance;
+  e.pos.z += dir.z * distance;
+  resolveCollisions(s, e.pos, e.radius);
+}
+
+function melee(s: GameState, e: Enemy, k: EnemyKindContent, dt: number): GameEvent[] {
+  const L = k.lunge!;
+  const p = s.player;
+  const { d, dir } = toPlayer(s, e);
+  switch (e.state) {
+    case 'chase':
+      e.aimDir = dir;
+      if (d <= L.triggerRange) {
+        e.state = 'windup';
+        e.t = L.windup;
+        return [telegraph(e, L.windup)];
+      }
+      walk(s, e, dir, Math.min(k.speed * dt, Math.max(0, d - e.radius - p.radius)));
+      return [];
+    case 'windup':
+      // aim stays locked from the windup start, so the player can sidestep
+      e.t = tick(e.t, dt);
+      if (e.t === 0) {
+        e.state = 'attack';
+        e.t = L.duration;
+      }
+      return [];
+    case 'attack': {
+      const want = (L.distance / L.duration) * Math.min(dt, e.t);
+      const to = sweepCircle(s, e.pos, e.aimDir, want, e.radius);
+      const moved = Math.hypot(to.x - e.pos.x, to.z - e.pos.z);
+      e.pos = to;
+      e.t = tick(e.t, dt);
+      let events: GameEvent[] = [];
+      const touching = Math.hypot(p.pos.x - e.pos.x, p.pos.z - e.pos.z) <= e.radius + p.radius;
+      if (touching) events = hurtPlayer(s, L.damage);
+      if (events.length > 0 || moved < want - 1e-6 || e.t === 0) {
+        e.state = 'recover';
+        e.t = L.recover;
+      }
+      return events;
+    }
+    case 'recover':
+      e.t = tick(e.t, dt);
+      if (e.t === 0) e.state = 'chase';
+      return [];
+    default:
+      return [];
+  }
+}
+
+/** Moves toward the `keepAway` band (or straight at the player without one). */
+function keepDistance(s: GameState, e: Enemy, k: EnemyKindContent, dt: number): void {
+  const { d, dir } = toPlayer(s, e);
+  const stepLen = k.speed * dt;
+  if (!k.keepAway) {
+    walk(s, e, dir, Math.min(stepLen, Math.max(0, d - e.radius - s.player.radius)));
+  } else if (d < k.keepAway.min) {
+    walk(s, e, { x: -dir.x, z: -dir.z }, Math.min(stepLen, k.keepAway.min - d));
+  } else if (d > k.keepAway.max) {
+    walk(s, e, dir, Math.min(stepLen, d - k.keepAway.max));
+  }
+}
+
+function ranged(s: GameState, e: Enemy, k: EnemyKindContent, dt: number): GameEvent[] {
+  const B = k.bolt;
+  const { d, dir } = toPlayer(s, e);
+  e.aimDir = dir;
+  switch (e.state) {
+    case 'chase':
+      if (B && k.keepAway && d <= k.keepAway.max) {
+        e.state = 'windup';
+        e.t = B.windup;
+        return [telegraph(e, B.windup)];
+      }
+      keepDistance(s, e, k, dt);
+      return [];
+    case 'windup':
+      e.t = tick(e.t, dt);
+      if (e.t === 0 && B) {
+        fireBolt(s, e, B, dir);
+        e.state = 'recover';
+        e.t = B.cooldown;
+        return [{ type: 'shot', id: e.id }];
+      }
+      return [];
+    case 'recover':
+      keepDistance(s, e, k, dt);
+      e.t = tick(e.t, dt);
+      if (e.t === 0) e.state = 'chase';
+      return [];
+    default:
+      e.state = 'chase'; // ranged kinds have no 'attack' phase
+      return [];
+  }
+}
+
+function fireBolt(s: GameState, e: Enemy, B: NonNullable<EnemyKindContent['bolt']>, dir: Vec2): void {
+  const start = e.radius + B.radius;
+  const pr: Projectile = {
+    id: s.nextId++,
+    pos: { x: e.pos.x + dir.x * start, z: e.pos.z + dir.z * start },
+    vel: { x: dir.x * B.speed, z: dir.z * B.speed },
+    damage: B.damage,
+    life: B.life,
+    radius: B.radius,
+  };
+  s.projectiles.push(pr);
+}
+
+/** Pushes overlapping active enemies apart, and out of the player. */
+function separate(s: GameState): void {
+  const list = s.enemies.filter(active);
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i];
+      const b = list[j];
+      const dx = b.pos.x - a.pos.x;
+      const dz = b.pos.z - a.pos.z;
+      const d = Math.hypot(dx, dz);
+      const min = a.radius + b.radius;
+      if (d >= min) continue;
+      const nx = d > 1e-9 ? dx / d : 1;
+      const nz = d > 1e-9 ? dz / d : 0;
+      const push = (min - d) / 2;
+      a.pos.x -= nx * push;
+      a.pos.z -= nz * push;
+      b.pos.x += nx * push;
+      b.pos.z += nz * push;
+    }
+  }
+  const p = s.player;
+  for (const e of list) {
+    const dx = e.pos.x - p.pos.x;
+    const dz = e.pos.z - p.pos.z;
+    const d = Math.hypot(dx, dz);
+    const min = e.radius + p.radius;
+    if (d < min) {
+      const nx = d > 1e-9 ? dx / d : 1;
+      const nz = d > 1e-9 ? dz / d : 0;
+      e.pos.x = p.pos.x + nx * min;
+      e.pos.z = p.pos.z + nz * min;
+    }
+    resolveCollisions(s, e.pos, e.radius);
+  }
+}
+
+/**
+ * Moves enemy projectiles by `dt` seconds. Mutates `s`. A bolt that touches the
+ * player deals its damage (hurtPlayer: god mode takes none) and is removed; an
+ * invulnerable player (dash, phase step) lets it pass. A bolt is also removed
+ * when it touches a wall or a pillar, or when its `life` runs out.
+ */
+export function updateProjectiles(s: GameState, dt: number, _c: Content): GameEvent[] {
+  const events: GameEvent[] = [];
+  const p = s.player;
+  s.projectiles = s.projectiles.filter((pr) => {
+    pr.pos.x += pr.vel.x * dt;
+    pr.pos.z += pr.vel.z * dt;
+    pr.life -= dt;
+    if (Math.hypot(pr.pos.x - p.pos.x, pr.pos.z - p.pos.z) <= p.radius + pr.radius && p.invuln <= 0) {
+      events.push(...hurtPlayer(s, pr.damage));
+      return false;
+    }
+    const r = pr.radius;
+    if (pr.pos.x - r <= 0 || pr.pos.z - r <= 0 || pr.pos.x + r >= s.arena.w || pr.pos.z + r >= s.arena.d) return false;
+    for (const pl of s.arena.pillars) {
+      if (Math.hypot(pr.pos.x - pl.pos.x, pr.pos.z - pl.pos.z) <= pl.r + r) return false;
+    }
+    return pr.life > EPS;
+  });
+  return events;
+}

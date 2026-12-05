@@ -54,7 +54,9 @@ export interface Projectile {
   pos: Vec2;
   vel: Vec2;
   damage: number;
+  /** seconds left before it fizzles */
   life: number;
+  radius: number;
 }
 
 export type PenaltyMode = 'drift' | 'lockSpecials' | 'fuzz';
