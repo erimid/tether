@@ -5,6 +5,7 @@
 // Readability rule: each threat has its own SHAPE and MOTION, so it can be told
 // apart with no colour at all:
 // - lunge (rusher, elite): a wide arrow-tipped lane that fills up, chevrons marching forward;
+//   its outline and arrow tip also show (dimmer) through pillars and bodies standing on it;
 // - shot (shooter): a thin dashed line that narrows onto its target, then blinks;
 // - jam (jammer, elite): a big dashed ring on the deck with ripples running inward.
 import * as THREE from 'three';
@@ -34,7 +35,8 @@ const VERT = /* glsl */ `
   }`;
 
 // One shader for the long thin floor shapes (x runs 0..1 along the length):
-// uMode 0 = lunge lane, 1 = aim line, 2 = phase-step streak.
+// uMode 0 = lunge lane, 1 = aim line, 2 = phase-step streak,
+// 3 = lunge lane behind cover (outline and arrow tip only).
 const LANE_FRAG = /* glsl */ `
   uniform vec3 uColor;
   uniform float uMode, uProgress, uAspect, uLength, uTime, uAlpha, uFlash;
@@ -65,6 +67,19 @@ const LANE_FRAG = /* glsl */ `
       a = core * (0.3 + 0.7 * uProgress) * mix(dash, 1.0, max(late, uFlash)) * blink;
       a = mix(a, core, uFlash);
       col = mix(uColor, vec3(1.0), 0.3 + 0.5 * late + 0.2 * uFlash);
+    } else if (uMode > 2.5) {
+      // lunge lane where cover hides it: just the outline and a solid arrow tip
+      float head = min(0.9 / uAspect, 0.5);
+      float tip = clamp((x - (1.0 - head)) / head, 0.0, 1.0);
+      float halfW = 1.0 - tip;
+      if (y > halfW) discard;
+      float border = max(step(halfW - 0.16, y), step(x, 0.08 / uAspect));
+      float reached = step(1.0 - head, uProgress); // the tip fills last, as on the open deck
+      a = max(border, step(0.001, tip) * (0.45 + 0.4 * reached));
+      a = mix(a, 1.0, uFlash * 0.5);
+      // not across the enemy's own body, which stands on the first half-width of the lane
+      a *= smoothstep(0.55 / uAspect, 0.8 / uAspect, x);
+      col = mix(uColor, vec3(1.0), 0.7);
     } else {
       // phase streak: soft-edged, brightest where the replica arrives
       a = (1.0 - y * y) * (0.25 + 0.75 * x);
@@ -135,6 +150,8 @@ interface Trail {
 interface Telegraph {
   mesh: THREE.Mesh;
   mat: THREE.ShaderMaterial;
+  /** lunge lanes only: the same lane drawn only where cover hides it */
+  coverMat?: THREE.ShaderMaterial;
   mode: 'lunge' | 'aim';
   /** full windup length, from the telegraph event */
   duration: number;
@@ -331,10 +348,23 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
     if (!mesh) {
       mesh = new THREE.Mesh(laneGeo, laneMat(mode === 'lunge' ? 0 : 1, color));
       mesh.renderOrder = 2;
+      if (mode === 'lunge') {
+        // second pass, drawn only where a pillar or a body is in front of the lane:
+        // a charge is never hidden by cover. Normal blending, so it reads on pale pillars too.
+        const cm = laneMat(3, color);
+        cm.depthFunc = THREE.GreaterDepth;
+        cm.blending = THREE.NormalBlending;
+        const cover = new THREE.Mesh(laneGeo, cm);
+        cover.name = 'cover';
+        cover.renderOrder = 11; // after the enemies' own see-through silhouettes
+        mesh.add(cover);
+      }
       group.add(mesh);
     }
     mesh.visible = true;
     (mesh.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(color);
+    const cover = mesh.children[0] as THREE.Mesh | undefined;
+    if (cover) (cover.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(color);
     return mesh;
   };
   const dropTelegraph = (id: number, tg: Telegraph): void => {
@@ -457,6 +487,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
             length: 0,
           };
           tg.mat = tg.mesh.material as THREE.ShaderMaterial;
+          tg.coverMat = (tg.mesh.children[0] as THREE.Mesh | undefined)?.material as THREE.ShaderMaterial | undefined;
           telegraphs.set(e.id, tg);
         }
         if (!tg) continue;
@@ -503,6 +534,13 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
         tg.mesh.scale.set(Math.max(tg.length, 0.01), 1, width);
         u.uAspect.value = tg.length / Math.max(width, 1e-3);
         u.uLength.value = tg.length;
+        if (tg.coverMat) {
+          const cu = tg.coverMat.uniforms;
+          cu.uProgress.value = u.uProgress.value;
+          cu.uFlash.value = u.uFlash.value;
+          cu.uAspect.value = u.uAspect.value;
+          cu.uAlpha.value = (u.uAlpha.value as number) * fx.telegraph.coverOpacity;
+        }
       }
       for (const [id, tg] of telegraphs) if (!seen.has(id)) dropTelegraph(id, tg);
       for (const id of durations.keys()) if (!s.enemies.some((e) => e.id === id)) durations.delete(id);

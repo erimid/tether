@@ -181,6 +181,12 @@ describe('fx.json', () => {
     const raw3 = JSON.parse(JSON.stringify(fx));
     raw3.shake.hurt = 3;
     expect(() => loadContent({ fx: raw3 })).toThrow(/fx\.json.*shake\.hurt/);
+    const raw4 = JSON.parse(JSON.stringify(fx));
+    raw4.windup.flare = 2;
+    expect(() => loadContent({ fx: raw4 })).toThrow(/fx\.json.*windup\.flare/);
+    const raw5 = JSON.parse(JSON.stringify(fx));
+    delete raw5.telegraph.coverOpacity;
+    expect(() => loadContent({ fx: raw5 })).toThrow(/fx\.json.*telegraph\.coverOpacity/);
   });
   it('gives each enemy kind its own hue', () => {
     expect(new Set(Object.values(fx.enemyHues)).size).toBe(4);

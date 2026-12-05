@@ -139,8 +139,17 @@ export interface FxContent {
   phaseTrail: { life: number; ghosts: number; streakWidth: number };
   /** enemy rim light strength and the pool of their colour on the floor (opacity) */
   rim: { strength: number; floorGlow: number };
-  /** shooter aim line narrows from `aimStartWidth` to `aimEndWidth`; telegraphs fade over `linger` */
-  telegraph: { aimStartWidth: number; aimEndWidth: number; linger: number };
+  /**
+   * shooter aim line narrows from `aimStartWidth` to `aimEndWidth`; telegraphs fade over `linger`;
+   * `coverOpacity`: how strongly a lunge lane's outline and arrow tip show through cover (0 = hidden)
+   */
+  telegraph: { aimStartWidth: number; aimEndWidth: number; linger: number; coverOpacity: number };
+  /**
+   * Windup pose. `crouch`: body height while winding up (1 = none). Lunging kinds
+   * (rusher, elite) also pulse toward white at `pulseHz`: `flare` is the peak
+   * (0-1), and the pulse never drops below `flareFloor` x `flare`.
+   */
+  windup: { crouch: number; flare: number; flareFloor: number; pulseHz: number };
   /** jammer aura ring: base opacity, extra while the replica stands inside, pulse rate */
   aura: { opacity: number; insideBoost: number; pulseHz: number };
   /**
@@ -467,6 +476,13 @@ function validateFx(raw: unknown): FxContent {
       aimStartWidth: time('telegraph.aimStartWidth'),
       aimEndWidth: time('telegraph.aimEndWidth'),
       linger: time('telegraph.linger'),
+      coverOpacity: unit('telegraph.coverOpacity'),
+    },
+    windup: {
+      crouch: time('windup.crouch'),
+      flare: unit('windup.flare'),
+      flareFloor: unit('windup.flareFloor'),
+      pulseHz: size('windup.pulseHz'),
     },
     aura: { opacity: unit('aura.opacity'), insideBoost: size('aura.insideBoost'), pulseHz: size('aura.pulseHz') },
     linkFuzz: {

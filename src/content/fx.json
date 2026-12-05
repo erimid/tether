@@ -7,7 +7,8 @@
   "spark": { "life": 0.2, "size": 1.5, "killSize": 2.8 },
   "phaseTrail": { "life": 0.45, "ghosts": 5, "streakWidth": 0.7 },
   "rim": { "strength": 1.3, "floorGlow": 0.38 },
-  "telegraph": { "aimStartWidth": 0.6, "aimEndWidth": 0.1, "linger": 0.14 },
+  "telegraph": { "aimStartWidth": 0.6, "aimEndWidth": 0.1, "linger": 0.14, "coverOpacity": 0.55 },
+  "windup": { "crouch": 0.78, "flare": 0.6, "flareFloor": 0.45, "pulseHz": 6 },
   "aura": { "opacity": 0.62, "insideBoost": 0.9, "pulseHz": 0.7 },
   "linkFuzz": { "reach": 0.6, "desaturate": 0.9, "blurPx": 2.5, "noiseOpacity": 0.55, "easeSec": 0.35, "otherModesScale": 0.6 },
   "pullAway": { "pulseHz": 1.1, "edgeOpacity": 0.5, "flickerDepth": 0.55 }

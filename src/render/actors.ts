@@ -91,6 +91,8 @@ interface EnemyView {
   flashMats: THREE.MeshToonMaterial[];
   /** 1 right after a hit, fading to 0 */
   flash: number;
+  /** pale pulse while a lunging kind winds up (0 = none) */
+  windup: number;
   /** seconds left of the death pop (0 = alive) */
   dying: number;
   /** floor-level extras hidden during the death pop */
@@ -120,7 +122,7 @@ export interface ActorLayer {
 // Body colours. Eyes, rim light and floor glow use the kind's own hue from
 // fx.json (rusher red-orange, shooter amber, jammer teal, elite magenta).
 const ENEMY_COLORS: Record<EnemyKind, { body: string; accent: string }> = {
-  rusher: { body: '#a04a3a', accent: PALETTE.dark },
+  rusher: { body: '#b8604c', accent: PALETTE.dark },
   shooter: { body: '#7a7048', accent: PALETTE.dark },
   jammer: { body: '#3e5f63', accent: PALETTE.dark },
   elite: { body: '#57264a', accent: '#33262c' },
@@ -238,6 +240,9 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   rusherClaw.rotateZ(-Math.PI / 2);
   const rusherEye = g(new THREE.BoxGeometry(0.08, 0.09, 0.5));
   const rusherFin = g(new THREE.BoxGeometry(0.42, 0.1, 0.08));
+  // pale back plate: the top of the shell, so the dome is light from above
+  const rusherPlate = g(new THREE.SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, 1.0));
+  rusherPlate.scale(0.44, 0.32, 0.585);
   // shooter: tall and thin, tapering mast with a barrel head
   const shooterMast = g(new THREE.CylinderGeometry(0.12, 0.2, 1.3, 10));
   const shooterHead = g(new THREE.BoxGeometry(0.3, 0.26, 0.26));
@@ -326,7 +331,8 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
         part(body, rusherBody, bodyMat, 0, 0.32, 0, ACTOR_OUTLINE, true);
         // pale fin and claws: the low, wide shape still reads with no colour at all
         const bone = own('#d8d2c4');
-        part(body, rusherFin, bone, -0.05, 0.6, 0);
+        part(body, rusherPlate, bone, 0, 0.32, 0);
+        part(body, rusherFin, bone, -0.05, 0.62, 0);
         part(body, rusherClaw, bone, 0.42, 0.14, 0.26);
         part(body, rusherClaw, bone, 0.42, 0.14, -0.26);
         glowPart(body, rusherEye, eyes, 0.36, 0.4, 0);
@@ -415,6 +421,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       owned,
       flashMats,
       flash: 0,
+      windup: 0,
       dying: 0,
       ground: [shadowBlob, floorGlow, ring],
     };
@@ -430,7 +437,8 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
 
   const setFlash = (v: EnemyView): void => {
     const f = v.dying > 0 ? 1 : v.flash;
-    for (const m of v.flashMats) m.emissive.setScalar(f);
+    const glow = Math.max(f, v.windup);
+    for (const m of v.flashMats) m.emissive.setScalar(glow);
     if (f > 0) v.eyes.color.copy(v.eyeColor).lerp(white, f);
   };
 
@@ -477,9 +485,13 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
     // windup: crouch and eyes flare toward white; attack: lean in
     const flare = e.state === 'windup' ? 0.5 + 0.5 * Math.sin(t * 40) : 0;
     v.eyes.color.copy(v.eyeColor).lerp(white, flare * 0.7);
+    // lunging kinds (rusher, elite) also pulse pale all over: a value cue that needs no colour
+    const lunger = v.kind === 'rusher' || v.kind === 'elite';
+    const beat = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * fx.windup.pulseHz);
+    v.windup = e.state === 'windup' && lunger ? fx.windup.flare * (fx.windup.flareFloor + (1 - fx.windup.flareFloor) * beat) : 0;
     if (e.state === 'windup') {
       // crouch and tremble: the windup reads by motion alone
-      v.body.scale.y *= 0.84;
+      v.body.scale.y *= fx.windup.crouch;
       v.body.rotation.z = 0.1;
       v.body.position.x = Math.sin(t * 61 + e.id) * 0.022;
       v.body.position.z = Math.sin(t * 47 + e.id * 2) * 0.022;
