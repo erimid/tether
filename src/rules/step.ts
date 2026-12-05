@@ -2,12 +2,7 @@
 // returns the events that happened, for render, UI and audio to react to.
 import type { Content, GameEvent, GameState, InputFrame } from './types';
 import { movePlayer } from './movement';
-
-/**
- * Link defaults used until link.json exists (Task 3 replaces this with
- * values from content).
- */
-const DEFAULT_LINK_MAX = 100;
+import { updateLink } from './link';
 
 export function createState(content: Content): GameState {
   const pc = content.player;
@@ -25,7 +20,7 @@ export function createState(content: Content): GameState {
     },
     enemies: [],
     projectiles: [],
-    link: { value: DEFAULT_LINK_MAX, max: DEFAULT_LINK_MAX, pullAway: 0, low: false },
+    link: { value: content.link.max, max: content.link.max, pullAway: 0, low: false },
     encounter: { index: 0, status: 'intro', t: 0 },
     arena: {
       w: pc.arena.w,
@@ -42,8 +37,6 @@ export function createState(content: Content): GameState {
 type RuleModule = (s: GameState, input: InputFrame, dt: number, c: Content) => GameEvent[];
 /** STUB (Task 4, weapons.ts): arc cutter combo and phase step. */
 const updateWeapons: RuleModule = () => [];
-/** STUB (Task 3, link.ts): link meter, jam, pull-away, penalties. */
-const updateLink: RuleModule = () => [];
 /** STUB (Task 5, enemies.ts): enemy behaviour. */
 const updateEnemies: RuleModule = () => [];
 /** STUB (Task 5): projectile flight and hits. */
@@ -56,7 +49,7 @@ const updateEncounters: RuleModule = () => [];
 const MODULES: RuleModule[] = [
   movePlayer,
   updateWeapons,
-  updateLink,
+  (s, _input, dt, c) => updateLink(s, dt, c),
   updateEnemies,
   updateProjectiles,
   updateEncounters,
