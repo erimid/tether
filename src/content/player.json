@@ -1,0 +1,19 @@
+{
+  "maxHp": 100,
+  "radius": 0.4,
+  "speed": 6,
+  "spawn": { "x": 8, "z": 6 },
+  "dash": {
+    "distance": 4,
+    "duration": 0.15,
+    "cooldown": 0.6
+  },
+  "arena": {
+    "w": 16,
+    "d": 12,
+    "pillars": [
+      { "pos": { "x": 5, "z": 4 }, "r": 0.8 },
+      { "pos": { "x": 11, "z": 8 }, "r": 0.8 }
+    ]
+  }
+}
