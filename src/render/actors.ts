@@ -111,7 +111,8 @@ export interface ActorLayer {
    * paused). `frozen`: a hit-stop is on, so poses and interpolation hold still
    * and only the flashes are refreshed.
    */
-  update(s: GameState, alpha: number, dt?: number, frozen?: boolean): void;
+  /** `calm`: the "reduce flashing" setting; wind-up glows hold steady instead of pulsing. */
+  update(s: GameState, alpha: number, dt?: number, frozen?: boolean, calm?: boolean): void;
   /** Where an enemy is drawn this frame (interpolated), or undefined if it has no view. */
   enemyPosition(id: number): THREE.Vector3 | undefined;
   /** Where the replica is drawn this frame (interpolated). */
@@ -131,12 +132,15 @@ const ENEMY_KIND_LIST: readonly EnemyKind[] = ['rusher', 'shooter', 'jammer', 'e
 
 /**
  * `spawnDuration`: seconds an enemy spends in 'spawning' (content), used to
- * work out how far it has risen. Without it, the first spawning timer seen for
- * each enemy is taken as the full duration.
+ * work out how far it has risen. A function, read each time an enemy appears,
+ * so a live edit in the debug panel applies to the next spawn. Without it, the
+ * first spawning timer seen for each enemy is taken as the full duration.
  */
-export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?: number): ActorLayer {
+export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?: () => number): ActorLayer {
   const group = new THREE.Group();
   group.name = 'actors';
+  /** the "reduce flashing" setting, as of this frame's update() */
+  let calmNow = false;
   const geoms: THREE.BufferGeometry[] = [];
   const g = <T extends THREE.BufferGeometry>(geo: T): T => {
     geoms.push(geo);
@@ -416,7 +420,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       eyes,
       eyeColor: new THREE.Color(col.eye),
       antennaTip: antennaMat,
-      spawnT0: Math.max(spawnDuration ?? e.t, 1e-3),
+      spawnT0: Math.max(spawnDuration?.() ?? e.t, 1e-3),
       yaw: yawOf(e.aimDir),
       owned,
       flashMats,
@@ -483,11 +487,11 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
     v.body.scale.multiplyScalar(1 + 0.14 * v.flash);
 
     // windup: crouch and eyes flare toward white; attack: lean in
-    const flare = e.state === 'windup' ? 0.5 + 0.5 * Math.sin(t * 40) : 0;
+    const flare = e.state === 'windup' ? (calmNow ? 0.75 : 0.5 + 0.5 * Math.sin(t * 40)) : 0;
     v.eyes.color.copy(v.eyeColor).lerp(white, flare * 0.7);
     // lunging kinds (rusher, elite) also pulse pale all over: a value cue that needs no colour
     const lunger = v.kind === 'rusher' || v.kind === 'elite';
-    const beat = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * fx.windup.pulseHz);
+    const beat = calmNow ? 0.6 : 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * fx.windup.pulseHz);
     v.windup = e.state === 'windup' && lunger ? fx.windup.flare * (fx.windup.flareFloor + (1 - fx.windup.flareFloor) * beat) : 0;
     if (e.state === 'windup') {
       // crouch and tremble: the windup reads by motion alone
@@ -580,7 +584,8 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
     },
     enemyPosition: (id) => views.get(id)?.root.position,
     playerPosition: () => player.position,
-    update(s, alpha, dt = 0, frozen = false) {
+    update(s, alpha, dt = 0, frozen = false, calm = false) {
+      calmNow = calm;
       if (frozen) return; // hit-stop: every pose holds; flashes were set by applyEvents
       const t = s.time;
       interp.begin(s.time);

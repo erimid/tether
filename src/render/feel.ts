@@ -129,6 +129,11 @@ export function flickerDip(t: number): number {
   return Math.min(1, 0.3 * slow + 0.7 * drop);
 }
 
+/** The same dimming with "reduce flashing" on: a steady sag at about the flicker's average, no flicker. */
+export const STEADY_DIP = 0.4;
+/** The pull-away edge glow with "reduce flashing" on: held at this level instead of pulsing. */
+export const STEADY_EDGE = 0.6;
+
 /**
  * What this frame's events ask of the feel layer: how long a hit-stop and how
  * much shake. `carry.heavy` remembers whether the attack now landing is a heavy

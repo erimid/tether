@@ -39,12 +39,75 @@ export function lineDuration(text: string, waiting: number): number {
   return waiting > 0 ? Math.max(2800, base * 0.7) : base;
 }
 
+/**
+ * A one-shot timer that can be held: while held it does not count down, and it
+ * carries on with the time it had left when released. Used so comms lines don't
+ * run out (or queue up and vanish) behind the pause menu.
+ */
+export interface HoldTimer {
+  /** Starts (or restarts) the countdown; `fn` runs once when it ends. */
+  start(ms: number, fn: () => void): void;
+  /** Stops it without running `fn`. */
+  cancel(): void;
+  setHeld(held: boolean): void;
+  /** True from start() until it has fired or been cancelled (held or not). */
+  readonly pending: boolean;
+}
+
+export function createHoldTimer(now: () => number = () => Date.now()): HoldTimer {
+  let id: ReturnType<typeof setTimeout> | null = null;
+  let fn: (() => void) | null = null;
+  let left = 0;
+  let startedAt = 0;
+  let held = false;
+  const arm = (): void => {
+    startedAt = now();
+    id = setTimeout(() => {
+      id = null;
+      const f = fn;
+      fn = null;
+      f?.();
+    }, left);
+  };
+  return {
+    start(ms, f) {
+      if (id !== null) clearTimeout(id);
+      id = null;
+      fn = f;
+      left = ms;
+      if (!held) arm();
+    },
+    cancel() {
+      if (id !== null) clearTimeout(id);
+      id = null;
+      fn = null;
+    },
+    setHeld(h) {
+      if (h === held) return;
+      held = h;
+      if (!fn) return;
+      if (held) {
+        if (id !== null) clearTimeout(id);
+        id = null;
+        left = Math.max(0, left - (now() - startedAt));
+      } else {
+        arm();
+      }
+    },
+    get pending() {
+      return fn !== null;
+    },
+  };
+}
+
 export interface CommsFeed {
   /** The element to place in a host (side panel or overlay). */
   el: HTMLElement;
   say(lines: CommsLine[]): void;
   /** Panel: header, and dimmed history stays. Overlay: only the live line shows. */
   setMode(mode: 'panel' | 'overlay'): void;
+  /** While paused, the line on screen stays and the queue waits (the pause menu calls this). */
+  setPaused(paused: boolean): void;
   dispose(): void;
 }
 
@@ -70,22 +133,22 @@ export function createCommsFeed(comms: CommsContent): CommsFeed {
   const feed = el.querySelector<HTMLUListElement>('.comms__feed')!;
 
   const queue: CommsLine[] = [];
-  let active: { li: HTMLLIElement; timer: number } | null = null;
-  let gapTimer = 0;
+  let active: HTMLLIElement | null = null;
+  const lineTimer = createHoldTimer();
+  const gapTimer = createHoldTimer();
 
   const retire = (): void => {
     if (!active) return;
-    clearTimeout(active.timer);
-    active.li.classList.remove('comms__line--live');
-    active.li.classList.add('comms__line--old');
+    lineTimer.cancel();
+    active.classList.remove('comms__line--live');
+    active.classList.add('comms__line--old');
     active = null;
     while (feed.children.length > MAX_HISTORY) feed.firstElementChild?.remove();
     el.classList.toggle('comms--talking', false);
-    gapTimer = window.setTimeout(next, GAP_MS);
+    gapTimer.start(GAP_MS, next);
   };
 
   const next = (): void => {
-    gapTimer = 0;
     if (active) return;
     const line = queue.shift();
     if (!line) return;
@@ -102,22 +165,27 @@ export function createCommsFeed(comms: CommsContent): CommsFeed {
     feed.appendChild(li);
     el.classList.add('comms--talking');
     el.classList.add('comms--has-lines');
-    active = { li, timer: window.setTimeout(retire, lineDuration(line.text, queue.length)) };
+    active = li;
+    lineTimer.start(lineDuration(line.text, queue.length), retire);
   };
 
   return {
     el,
     say(lines) {
       queue.push(...lines);
-      if (!active && !gapTimer) next();
+      if (!active && !gapTimer.pending) next();
     },
     setMode(mode) {
       el.classList.toggle('comms--panel', mode === 'panel');
       el.classList.toggle('comms--overlay', mode === 'overlay');
     },
+    setPaused(paused) {
+      lineTimer.setHeld(paused);
+      gapTimer.setHeld(paused);
+    },
     dispose() {
-      clearTimeout(gapTimer);
-      if (active) clearTimeout(active.timer);
+      gapTimer.cancel();
+      lineTimer.cancel();
       el.remove();
     },
   };

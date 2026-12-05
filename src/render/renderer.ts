@@ -7,7 +7,7 @@ import { controlModifiers } from '../rules/link';
 import { getSettings } from '../settings';
 import { createFxLayer, type FxLayer } from './fx';
 import { createEdgeOverlay, type EdgeOverlay } from './overlay';
-import { feelFromEvents, flickerDip, linkLowness, Shake, VisualClock } from './feel';
+import { feelFromEvents, flickerDip, linkLowness, Shake, STEADY_DIP, STEADY_EDGE, VisualClock } from './feel';
 import { createMaterialKit, PALETTE } from './materials';
 import { buildHold, type Hold } from './scene';
 import { createActorLayer, type ActorLayer } from './actors';
@@ -104,7 +104,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   const kit = createMaterialKit();
   let hold: Hold | null = null;
   let holdKey = '';
-  const actors: ActorLayer = createActorLayer(kit, fxc, content.enemies.spawnDuration);
+  const actors: ActorLayer = createActorLayer(kit, fxc, () => content.enemies.spawnDuration);
   const fx: FxLayer = createFxLayer(kit, content);
   scene.add(actors.group, fx.group);
   // screen-edge effects sit right above the canvas, under any UI added later
@@ -189,15 +189,17 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       camera.position.copy(basePos).addScaledVector(camRight, off.x).addScaledVector(camUp, off.y);
 
       // ship pulling away: the cabin lights sag and flicker, the screen edge pulses
+      // "reduce flashing" (pause menu): the lights sag without flickering, the edge glows without pulsing
+      const calm = getSettings().reduceFlashing;
       const pulling = s.link.pullAway > 0;
       const ease = Math.min(1, dt * 5);
       pull += ((pulling ? 1 : 0) - pull) * ease;
       if (pull < 0.01 && !pulling) pull = 0;
-      hold?.update(s.time, pull * fxc.pullAway.flickerDepth * flickerDip(t));
+      hold?.update(s.time, pull * fxc.pullAway.flickerDepth * (calm ? STEADY_DIP : flickerDip(t)));
 
-      actors.update(s, alpha, dt, frozen);
+      actors.update(s, alpha, dt, frozen, calm);
       // event effects hold with the clock (dt = 0); telegraphs keep following the rules
-      fx.update(s, dt, actors.enemyPosition, actors.playerPosition());
+      fx.update(s, dt, actors.enemyPosition, actors.playerPosition(), calm);
       renderer.render(scene, camera);
 
       // low link: edge fuzz and loss of colour. In the "fuzz" penalty mode this
@@ -209,8 +211,9 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       fuzz += (fuzzTarget - fuzz) * Math.min(1, dt / fxc.linkFuzz.easeSec);
       if (Math.abs(fuzzTarget - fuzz) < 0.005) fuzz = fuzzTarget;
       hurt = Math.max(0, hurt - dt / fxc.hitFlash.hurtDuration);
-      const beat = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * fxc.pullAway.pulseHz * t));
-      overlay?.update(fuzz, pull * fxc.pullAway.edgeOpacity * beat, hurt * 0.8, t);
+      const beat = calm ? STEADY_EDGE : 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * fxc.pullAway.pulseHz * t));
+      // calm: a softer hurt flash, and the low-link static stops jumping about
+      overlay?.update(fuzz, pull * fxc.pullAway.edgeOpacity * beat, hurt * (calm ? 0.35 : 0.8), calm ? 0 : t);
     },
     fxTime: () => clock.time,
     viewRect: () => canvas.getBoundingClientRect(),

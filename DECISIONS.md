@@ -112,3 +112,83 @@ Not changed: player health (100), speed, dash, the arc cutter, the low-link thre
 - **The debug panel's "jump to encounter" list** shows only the first group of each encounter.
 - **The pilot has no line for the heal.** The design's idea of the medic pushing a stim through the link would fit here later.
 - **Shooters still fire at a pillar you are hiding behind,** and enemies do not path around each other, only around pillars.
+
+## UI polish pass (M1) (Milestone 1, Task 12, 2026-12-05)
+
+Before and after pictures are in `screenshots/`, named `polish-before-…` and `polish-after-…`, at 1280×720, 2560×1080, 3440×1440 and 1024×600 (title screen and a mid-fight frame at each size, plus the low-link, save code, pause and debug panel views).
+
+### What changed, and why
+
+HUD:
+
+- **The top row is one family now.** HP and link sit on the same dark plate as the wave counter and the phase step box, all with the same margin. Before, the two bars floated bare over the picture and were hard to read against bright floor.
+- **Bigger numbers.** The HP and link numbers, the wave number and the phase step text are all a size up. At 1280×720 the old labels were about 10 px tall.
+- **HP bar shows what you just lost.** A pale strip stays where the health was for a moment, then drains away, and the number gives a small jolt. A hit is easier to notice out of the corner of your eye.
+- **Low link switches in one sharp beat.** The moment the link drops below the line: the edge of the view flashes orange once, the link bar flips to orange with a white snap, "LINK UNSTABLE" slides in, and a thin orange frame stays round the view for as long as the link is low. Coming back is the same beat in teal. Before, the only instant change was the bar colour; the screen static faded in over a third of a second, so the switch felt soft. The static still fades in as before.
+- **The warning no longer blinks as a whole.** Only a small dot on it pulses. The text stays readable.
+- **Wave counter shows the groups.** Under "WAVE 4 / 5" there is one small pip per enemy group in that wave, lit as each group arrives. When a new group walks in, a short notice appears under the counter: "REINFORCEMENTS · GROUP 2 / 5" (or "LAST GROUP").
+- **Clearing a wave shows the health you got back.** "WAVE CLEARED · +30 HP" appears under the counter, the HP bar glows teal and a "+30" lifts off it. The pilot's first wave-cleared line now says he is patching the replica up, so the reason comes from a crew member. (The number shown is what you actually gained, so it is smaller if you were nearly full.)
+- **Phase step box has a charge bar** along its bottom edge that fills as the link climbs toward the cost or the cooldown runs out, and the box gives a small pop when it becomes ready.
+
+Title screen:
+
+- The letters of TETHER arrive one after another. Under the logo is the link itself: a line from SHIP to REPLICA with a signal running along it. Faint scan lines drift down the screen, there is a violet glow behind the logo, and once you have won a run the title shows your best time and number of clears.
+
+Side panels (wide screens):
+
+- The right panel gained a **Group** row in the run stats and a **Best** section (clears, fastest time), which also fills some of the empty space below the stats.
+
+Settings and save:
+
+- **New setting: "Reduce flashing"** in the pause menu, off by default. When on: the cabin lights dim steadily instead of flickering while the ship pulls away; the edge glow holds at one level instead of pulsing; enemies winding up glow steadily instead of pulsing six times a second; a shooter's aim line goes solid instead of blinking before the shot; the red hurt flash is less than half as strong; the low-link static stops jumping; and nothing in the HUD blinks or flashes. Every warning still shows by shape, colour and motion, so no information is lost.
+- **The save format went from version 1 to version 2** to hold that setting. Old saves and old save codes still load: everything in them is kept and the new setting starts off. A test covers this.
+
+Fixes carried over from earlier reviews:
+
+- **Debug panel no longer swallows the keyboard.** After you change a checkbox, slider, drop-down or section header with the mouse, WASD works at once. Number fields keep the keyboard while you type, and if you drive the panel with the keyboard it keeps your place.
+- **Debug panel sits below the phase step box and stops above the version badge,** so both stay visible while it is open.
+- **Debug panel shows groups.** The status line reads "Wave 4/5 · group 2/5", and the "jump to encounter" list now says how many groups and enemies each encounter has (it used to list only the opening group).
+- **The spawn time tuning value now applies to the picture as well as the rules** from the next enemy that appears. Before, the picture kept the value it read at start-up.
+- **Crew messages wait while the game is paused.** Before, a line could run out unread behind the pause menu.
+- **Save code page and pause menu checked at 1024×600:** both fit with nothing cut off (now an automatic check).
+
+Sound levels (by reasoning from the numbers; nobody has listened to these changes):
+
+- **Player hurt 0.28 → 0.34.** It was no louder than hitting an enemy, and up to three enemy hits can sound at once. Taking damage is the more important thing to hear.
+- **Wave cleared chime 0.14 → 0.19.** It plays on top of the last kill's burst, which is twice as loud, and it now also marks the health coming back.
+- **Low-link drone filter 260 → 420 Hz.** The drone's base note is 55 Hz, which small laptop speakers cannot play; with the filter at 260 almost nothing they can play got through. Its loudness setting is unchanged.
+- Everything else was left alone. The numbers look reasonable against each other, and anything finer needs ears.
+
+### Known issues
+
+- **Sound levels are untested by ear,** including the three changes above.
+- **"Reduce flashing" does not follow the computer's own "reduce motion" setting.** It has to be switched on in the pause menu. (The HUD and title animations do follow the computer's setting.)
+- **With "Reduce flashing" on,** enemy hit flashes and the slash and spark effects are unchanged. They are single short flashes, not repeating ones.
+- **The reinforcement notice and pips appear when the group arrives,** not before. There is no advance warning that another group is coming, other than unlit pips.
+- **Notices keep counting down while paused.** A "WAVE CLEARED" notice can finish behind the pause menu. Crew messages do wait.
+- **Ultrawide: the right panel still has empty space** below the Best section, and the title screen logo stops growing above 1170 px of window height.
+- **The frame rate has still only been checked in the automated, software-rendered browser.**
+
+## Milestone 1: known issues at the end of the plan (2026-12-05)
+
+Everything still open across the milestone, in one place for the playtest.
+
+Balance (details in "Balance pass (M1)"):
+
+- Clear times come from bots, which are faster and steadier than people. Expect 3 to 4 minutes for a clean run by a person, against 2 for the bot.
+- Hunting jammers and ignoring them come out about even for the bots. If ignoring them feels free, raise the jammer drain first.
+- Phase step is slower than the target in jammer-heavy fights (about every 12 seconds in encounter 4).
+- Shooters still fire at a pillar you are hiding behind. Enemies steer round pillars but not round each other.
+
+Look and feel:
+
+- Rushers pressed right against the replica are the hardest threat to read without colour.
+- Frame rate has not been measured on a real graphics card.
+- Sound levels have never been checked by ear.
+
+UI:
+
+- No advance warning of reinforcements; notices do not wait while paused; empty space remains in the right panel on ultrawide (see the list above).
+- The pilot explains the health top-up only once, in his first wave-cleared line.
+
+Not in this milestone by design: touch controls, phone layouts, music, more than one room.

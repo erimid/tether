@@ -34,19 +34,29 @@
   font-family: var(--font-title);
   letter-spacing: 0.06em;
   text-shadow: 0 1px 2px #000a;
+  /* one margin and one plate style for the whole top row */
+  --hud-m: calc(14px * var(--ui));
+  --plate: #0b0d14c7;
 }
 .hud__meters {
   position: absolute;
-  left: calc(16px * var(--ui));
-  top: calc(14px * var(--ui));
-  width: calc(250px * var(--ui));
+  left: var(--hud-m);
+  top: var(--hud-m);
+  width: calc(292px * var(--ui));
   max-width: 42%;
+  box-sizing: border-box;
   display: grid;
-  gap: calc(6px * var(--ui));
+  gap: calc(7px * var(--ui));
+  padding: calc(9px * var(--ui)) calc(12px * var(--ui));
+  background: var(--plate);
+  border: 1px solid var(--steel-3);
+  border-left: 2px solid var(--violet-dim);
+  border-radius: 2px;
 }
 .meter {
+  position: relative;
   display: grid;
-  grid-template-columns: calc(40px * var(--ui)) 1fr calc(34px * var(--ui));
+  grid-template-columns: calc(38px * var(--ui)) 1fr calc(34px * var(--ui));
   align-items: center;
   gap: calc(8px * var(--ui));
   font-size: calc(12px * var(--ui));
@@ -54,31 +64,102 @@
 }
 .meter__label {
   color: var(--ink-dim);
+  letter-spacing: 0.12em;
 }
 .meter__num {
   text-align: right;
+  font-size: calc(16px * var(--ui));
+  line-height: 1;
   font-variant-numeric: tabular-nums;
+  transition: color 0.12s;
 }
 .meter__bar {
   position: relative;
-  height: calc(12px * var(--ui));
-  background: #07090ecc;
+  height: calc(14px * var(--ui));
+  background: #07090ee6;
   border: 1px solid var(--steel-3);
   border-radius: 2px;
   overflow: visible;
   box-shadow: inset 0 0 0 1px #0008;
 }
-.meter__fill {
+.meter__fill,
+.meter__ghost {
+  position: absolute;
+  left: 0;
+  top: 0;
   display: block;
   height: 100%;
   width: 100%;
-  transition: width 0.12s linear;
+}
+.meter__fill {
+  transition: width 0.14s ease-out;
+}
+/* what was just lost: stays a beat, then drains away behind the fill */
+.meter__ghost {
+  background: #fff3e6;
+  opacity: 0.75;
+  transition: width 0.55s cubic-bezier(0.4, 0, 0.2, 1) 0.28s;
 }
 .meter--hp .meter__fill {
   background: linear-gradient(180deg, #ff8a5c, var(--danger) 55%, #c9431c);
 }
 .meter--hp.meter--danger .meter__fill {
-  animation: hud-blink 0.7s steps(2) infinite;
+  animation: hud-blink 0.9s ease-in-out infinite;
+}
+.meter--hp.meter--danger .meter__num {
+  color: #ff9a78;
+}
+.meter--hit .meter__num {
+  animation: meter-hit 0.28s ease-out;
+}
+@keyframes meter-hit {
+  0% {
+    color: #fff;
+    transform: translateX(calc(-3px * var(--ui)));
+  }
+  40% {
+    transform: translateX(calc(2px * var(--ui)));
+  }
+}
+/* health given back when a wave is cleared: the bar glows teal and a "+30" lifts off the number */
+.meter--healed .meter__bar {
+  animation: meter-heal 1s ease-out;
+}
+@keyframes meter-heal {
+  0%,
+  35% {
+    box-shadow: 0 0 0 1px var(--teal), 0 0 calc(14px * var(--ui)) #5ef2c2cc;
+  }
+}
+.meter__delta {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  margin-left: calc(18px * var(--ui));
+  transform: translateY(-50%);
+  font-size: calc(18px * var(--ui));
+  color: var(--teal);
+  text-shadow: 0 0 8px #5ef2c299, 0 1px 2px #000;
+  white-space: nowrap;
+  opacity: 0;
+}
+.meter--healed .meter__delta {
+  animation: meter-delta 2.6s ease-out;
+}
+@keyframes meter-delta {
+  0% {
+    opacity: 0;
+    transform: translate(calc(-10px * var(--ui)), -50%);
+  }
+  8%,
+  80% {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0, -120%);
+  }
 }
 .meter--link .meter__fill {
   background: linear-gradient(180deg, #9ffbe0, var(--teal) 55%, #2cb894);
@@ -87,6 +168,21 @@
 .meter--link.meter--low .meter__fill {
   background: linear-gradient(180deg, #ffc48a, #ff9a3d 55%, #c9631c);
   box-shadow: 0 0 8px #ff9a3d66;
+}
+.meter--link.meter--low .meter__num {
+  color: #ffb38a;
+}
+.meter--link.meter--low .meter__bar {
+  border-color: #ff9a3daa;
+}
+/* the moment the link drops low or comes back: one sharp flash on the bar */
+.meter--snap .meter__bar {
+  animation: meter-snap 0.32s ease-out;
+}
+@keyframes meter-snap {
+  0% {
+    box-shadow: 0 0 0 2px #fff, 0 0 calc(16px * var(--ui)) #fff;
+  }
 }
 .meter__mark {
   position: absolute;
@@ -100,72 +196,216 @@
 }
 .hud__warn {
   grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: calc(7px * var(--ui));
   font-size: calc(12px * var(--ui));
   font-weight: 700;
-  color: #ffb38a;
+  color: #ffc9a8;
   letter-spacing: 0.14em;
-  padding: calc(2px * var(--ui)) calc(8px * var(--ui));
-  border: 1px solid #ff9a3d99;
-  background: #2a140a99;
+  padding: calc(3px * var(--ui)) calc(9px * var(--ui));
+  border: 1px solid #ff9a3dcc;
+  background: #3a1a0acc;
   border-radius: 2px;
   justify-self: start;
-  animation: hud-blink 0.9s steps(2) infinite;
+  animation: warn-in 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.3);
 }
 .hud__warn[hidden] {
   display: none;
 }
-.hud__wave {
+.hud__warn-dot {
+  width: calc(7px * var(--ui));
+  height: calc(7px * var(--ui));
+  border-radius: 50%;
+  background: #ff9a3d;
+  box-shadow: 0 0 6px #ff9a3d;
+  animation: hud-blink 0.9s ease-in-out infinite;
+}
+@keyframes warn-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-12px * var(--ui)));
+  }
+}
+/* low link: a thin steady frame round the view while it lasts, and one sharp
+   pulse at the edge on the switch (orange going low, teal coming back) */
+.hud__snap {
   position: absolute;
-  top: calc(12px * var(--ui));
+  inset: 0;
+  opacity: 0;
+  box-shadow: inset 0 0 0 2px #ff9a3d, inset 0 0 calc(70px * var(--ui)) #ff9a3d99;
+}
+.hud__snap[data-kind='ok'] {
+  box-shadow: inset 0 0 0 2px var(--teal), inset 0 0 calc(50px * var(--ui)) #5ef2c266;
+}
+.hud__snap--go {
+  animation: hud-snap 0.5s ease-out;
+}
+@keyframes hud-snap {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.hud::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px #ff9a3d, inset 0 0 calc(22px * var(--ui)) #ff9a3d40;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.hud[data-low='true']::after {
+  opacity: 0.8;
+}
+
+.hud__top {
+  position: absolute;
+  top: var(--hud-m);
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
+  display: grid;
+  justify-items: center;
+  gap: calc(6px * var(--ui));
+  max-width: 34%;
+}
+.hud__wave {
+  display: grid;
+  grid-template-columns: auto auto;
   align-items: baseline;
-  gap: calc(10px * var(--ui));
-  padding: calc(4px * var(--ui)) calc(16px * var(--ui));
-  background: #0b0d14b3;
+  justify-content: center;
+  gap: calc(4px * var(--ui)) calc(10px * var(--ui));
+  padding: calc(5px * var(--ui)) calc(18px * var(--ui)) calc(6px * var(--ui));
+  background: var(--plate);
   border: 1px solid var(--steel-3);
   border-top: 2px solid var(--violet-dim);
   border-radius: 2px;
 }
 .hud__wave-label {
-  font-size: calc(11px * var(--ui));
+  font-size: calc(12px * var(--ui));
   color: var(--ink-dim);
   font-weight: 700;
+  letter-spacing: 0.16em;
 }
 .hud__wave-n {
-  font-size: calc(20px * var(--ui));
+  font-size: calc(22px * var(--ui));
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+.hud__wave--tick .hud__wave-n {
+  animation: wave-tick 0.5s ease-out;
+}
+@keyframes wave-tick {
+  0% {
+    color: var(--violet);
+    transform: scale(1.35);
+  }
+}
+/* one pip per enemy group in this wave: lit once that group has arrived */
+.hud__groups {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  gap: calc(5px * var(--ui));
+}
+.hud__groups[hidden] {
+  display: none;
+}
+.hud__pip {
+  width: calc(16px * var(--ui));
+  height: calc(4px * var(--ui));
+  border-radius: 1px;
+  background: var(--steel-3);
+  box-shadow: inset 0 0 0 1px #0006;
+  transition: background 0.2s;
+}
+.hud__pip--on {
+  background: var(--violet-dim);
+}
+.hud__pip--now {
+  background: var(--violet);
+  box-shadow: 0 0 6px #a77bffaa;
+}
+/* short notices under the wave counter: reinforcements, wave cleared */
+.hud__toast {
+  padding: calc(4px * var(--ui)) calc(14px * var(--ui));
+  font-size: calc(13px * var(--ui));
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  border-radius: 2px;
+  border: 1px solid #ff9a3dcc;
+  background: #3a1a0ad9;
+  color: #ffd2b3;
+  opacity: 0;
+}
+.hud__toast[data-kind='clear'] {
+  border-color: #5ef2c2cc;
+  background: #0a2a24d9;
+  color: #c9fff0;
+}
+.hud__toast--show {
+  animation: toast 2.6s ease-out;
+}
+@keyframes toast {
+  0% {
+    opacity: 0;
+    transform: translateY(calc(-8px * var(--ui))) scaleX(0.7);
+  }
+  7% {
+    opacity: 1;
+    transform: none;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 .hud__phase {
   position: absolute;
-  right: calc(16px * var(--ui));
-  top: calc(14px * var(--ui));
+  right: var(--hud-m);
+  top: var(--hud-m);
   display: flex;
   align-items: center;
-  gap: calc(8px * var(--ui));
-  padding: calc(4px * var(--ui)) calc(10px * var(--ui)) calc(4px * var(--ui)) calc(4px * var(--ui));
-  background: #0b0d14b3;
+  gap: calc(9px * var(--ui));
+  padding: calc(6px * var(--ui)) calc(12px * var(--ui)) calc(8px * var(--ui)) calc(6px * var(--ui));
+  background: var(--plate);
   border: 1px solid var(--steel-3);
   border-radius: 2px;
-  font-size: calc(11px * var(--ui));
+  font-size: calc(12px * var(--ui));
   font-weight: 700;
   color: var(--ink-dim);
+  overflow: hidden;
   transition: color 0.15s, border-color 0.15s, box-shadow 0.15s;
 }
 .hud__phase-key {
   display: grid;
   place-items: center;
-  width: calc(22px * var(--ui));
-  height: calc(22px * var(--ui));
+  width: calc(24px * var(--ui));
+  height: calc(24px * var(--ui));
   border: 1px solid currentColor;
   border-radius: 3px;
-  font-size: calc(12px * var(--ui));
+  font-size: calc(13px * var(--ui));
 }
 .hud__phase-state {
-  min-width: calc(70px * var(--ui));
+  min-width: calc(84px * var(--ui));
   text-align: right;
   letter-spacing: 0.1em;
+}
+/* how close the next phase step is */
+.hud__phase-charge {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: calc(3px * var(--ui));
+  width: 0;
+  background: var(--violet-dim);
+  transition: width 0.1s linear, background 0.15s;
 }
 .hud__phase[data-ready='true'] {
   color: var(--violet);
@@ -175,10 +415,32 @@
 .hud__phase[data-ready='true'] .hud__phase-state {
   color: var(--ink);
 }
+.hud__phase[data-ready='true'] .hud__phase-charge {
+  background: var(--violet);
+}
+.hud__phase--pop {
+  animation: phase-pop 0.35s ease-out;
+}
+@keyframes phase-pop {
+  0% {
+    transform: scale(1.08);
+    box-shadow: 0 0 22px #a77bff, inset 0 0 14px #a77bff88;
+  }
+}
 @keyframes hud-blink {
   50% {
     opacity: 0.45;
   }
+}
+/* "Reduce flashing" (pause menu): nothing in the HUD blinks or flashes; states
+   still change colour and shape, so nothing is lost */
+#app[data-calm='true'] .hud__warn-dot,
+#app[data-calm='true'] .meter--hp.meter--danger .meter__fill,
+#app[data-calm='true'] .meter--snap .meter__bar,
+#app[data-calm='true'] .hud__snap--go,
+#app[data-calm='true'] .hud__phase--pop,
+#app[data-calm='true'] .btn--pulse {
+  animation: none;
 }
 
 /* ---------- side panels ---------- */
@@ -400,7 +662,20 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .comms__line--live,
   .hud__warn,
+  .hud__warn-dot,
   .meter--hp.meter--danger .meter__fill,
+  .meter--hit .meter__num,
+  .meter--snap .meter__bar,
+  .hud__snap--go,
+  .hud__phase--pop,
+  .hud__wave--tick .hud__wave-n,
+  .menu--title::before,
+  .menu__logo span,
+  .title__link,
+  .title__signal,
+  .menu__card--title .menu__tag,
+  .menu__card--title .btn,
+  .menu__best,
   .btn--pulse {
     animation: none;
   }
@@ -422,8 +697,25 @@ kbd {
 }
 .menu--title {
   z-index: 30;
-  background: radial-gradient(ellipse at center, #0b0d14cc 0%, #0b0d14f2 100%);
+  /* a violet glow behind the logo, the hold still faintly visible round it */
+  background:
+    radial-gradient(ellipse 46% 38% at 50% 46%, #6b5a9238 0%, transparent 100%),
+    radial-gradient(ellipse at center, #0b0d14b8 0%, #0b0d14f5 100%);
   cursor: pointer;
+}
+/* slow scan lines drifting down the title screen */
+.menu--title::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(180deg, transparent 0 3px, #a77bff0a 3px 4px);
+  animation: title-scan 9s linear infinite;
+}
+@keyframes title-scan {
+  to {
+    background-position: 0 64px;
+  }
 }
 .menu__card {
   display: grid;
@@ -448,13 +740,116 @@ kbd {
   box-shadow: none;
   gap: calc(18px * var(--ui));
 }
+.menu__card--title {
+  position: relative;
+  overflow: visible;
+}
 .menu__logo {
   margin: 0;
-  font: 700 calc(88px * var(--ui)) var(--font-title);
+  font: 700 calc(96px * var(--ui)) / 1 var(--font-title);
   letter-spacing: 0.32em;
   padding-left: 0.32em;
   color: var(--ink);
   text-shadow: 0 0 28px #a77bff66, 0 3px 0 #0008;
+  white-space: nowrap;
+}
+/* the letters arrive one after another, out of a blur */
+.menu__logo span {
+  display: inline-block;
+  animation: logo-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i) * 70ms + 80ms);
+}
+@keyframes logo-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.18em);
+    filter: blur(8px);
+    text-shadow: 0 0 40px var(--violet);
+  }
+}
+/* the link itself under the logo: ship at one end, replica at the other, a signal running between */
+.title__link {
+  justify-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui));
+  font: 700 calc(11px * var(--ui)) var(--font-title);
+  letter-spacing: 0.24em;
+  color: var(--ink-dim);
+  animation: title-fade 0.8s ease-out 0.55s both;
+}
+.title__line {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  background: linear-gradient(90deg, var(--violet), var(--teal));
+  box-shadow: 0 0 8px #5ef2c266;
+  overflow: visible;
+}
+.title__signal {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: calc(46px * var(--ui));
+  height: calc(6px * var(--ui));
+  margin-top: calc(-3px * var(--ui));
+  border-radius: 3px;
+  background: linear-gradient(90deg, transparent, #fff);
+  filter: drop-shadow(0 0 6px #fff);
+  animation: title-signal 2.6s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+}
+@keyframes title-signal {
+  0% {
+    left: 0;
+    opacity: 0;
+  }
+  12%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    left: calc(100% - 46px * var(--ui));
+    opacity: 0;
+  }
+}
+.title__node {
+  flex: none;
+  width: calc(9px * var(--ui));
+  height: calc(9px * var(--ui));
+  box-sizing: border-box;
+}
+.title__node--ship {
+  background: var(--violet);
+  transform: rotate(45deg);
+  box-shadow: 0 0 8px var(--violet);
+}
+.title__node--replica {
+  border: 2px solid var(--teal);
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--teal);
+}
+.menu__card--title .menu__tag {
+  font-size: calc(17px * var(--ui));
+  letter-spacing: 0.08em;
+  animation: title-fade 0.8s ease-out 0.75s both;
+}
+.menu__card--title .btn {
+  margin-top: calc(10px * var(--ui));
+  animation: title-fade 0.6s ease-out 0.95s both, btn-pulse 1.8s ease-in-out 1.6s infinite;
+}
+.menu__best {
+  margin: 0;
+  font: 600 calc(12px * var(--ui)) var(--font-title);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--teal);
+  animation: title-fade 0.6s ease-out 1.1s both;
+}
+@keyframes title-fade {
+  from {
+    opacity: 0;
+    transform: translateY(calc(6px * var(--ui)));
+  }
 }
 .menu__head {
   margin: 0;
@@ -538,9 +933,16 @@ kbd {
 .btn--primary:focus-visible {
   background: linear-gradient(180deg, #8f6ae0, #6a47bb);
 }
+.btn:active {
+  transform: translateY(1px);
+}
+.btn--toggle[aria-pressed='true'] {
+  border-color: var(--teal);
+}
 .btn--pulse {
   font-size: calc(18px * var(--ui));
-  padding: calc(12px * var(--ui)) calc(36px * var(--ui));
+  letter-spacing: 0.12em;
+  padding: calc(13px * var(--ui)) calc(40px * var(--ui));
   animation: btn-pulse 1.8s ease-in-out infinite;
 }
 @keyframes btn-pulse {
@@ -610,7 +1012,7 @@ kbd {
 /* short windows: tighter */
 @media (max-height: 640px) {
   .menu__logo {
-    font-size: calc(60px * var(--ui));
+    font-size: calc(72px * var(--ui));
   }
   .menu__card {
     padding: calc(16px * var(--ui)) calc(28px * var(--ui));
@@ -622,10 +1024,12 @@ kbd {
 .debug {
   position: fixed;
   z-index: 50;
-  top: 8px;
+  /* below the HUD's top row (the phase-step box stays in view) and above the version badge */
+  --debug-top: calc(var(--view-top, 0px) + 62px * var(--ui));
+  top: var(--debug-top);
   right: 8px;
   width: min(340px, calc(100vw - 16px));
-  max-height: calc(100vh - 16px);
+  max-height: calc(100vh - var(--debug-top) - 28px);
   box-sizing: border-box;
   overflow-y: auto;
   overscroll-behavior: contain;

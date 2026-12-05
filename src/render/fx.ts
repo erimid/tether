@@ -21,7 +21,8 @@ export interface FxLayer {
    * Advances and places every effect. `dt`: visual seconds since last frame.
    * `enemyPos`: where an enemy is drawn this frame; `playerPos`: the replica.
    */
-  update(s: GameState, dt: number, enemyPos: (id: number) => THREE.Vector3 | undefined, playerPos: THREE.Vector3): void;
+  /** `calm`: the "reduce flashing" setting; the aim line goes solid before a shot instead of blinking. */
+  update(s: GameState, dt: number, enemyPos: (id: number) => THREE.Vector3 | undefined, playerPos: THREE.Vector3, calm?: boolean): void;
   dispose(): void;
 }
 
@@ -39,7 +40,7 @@ const VERT = /* glsl */ `
 // 3 = lunge lane behind cover (outline and arrow tip only).
 const LANE_FRAG = /* glsl */ `
   uniform vec3 uColor;
-  uniform float uMode, uProgress, uAspect, uLength, uTime, uAlpha, uFlash;
+  uniform float uMode, uProgress, uAspect, uLength, uTime, uAlpha, uFlash, uCalm;
   varying vec2 vUv;
   void main() {
     float x = vUv.x;
@@ -63,7 +64,7 @@ const LANE_FRAG = /* glsl */ `
       float core = 1.0 - smoothstep(0.3, 1.0, y);
       float dash = step(0.42, fract(x * uLength * 1.6 - uTime * 5.0));
       float late = smoothstep(0.75, 0.85, uProgress);
-      float blink = mix(1.0, 0.55 + 0.45 * sin(uTime * 55.0), late);
+      float blink = mix(1.0, 0.55 + 0.45 * sin(uTime * 55.0), late * (1.0 - uCalm));
       a = core * (0.3 + 0.7 * uProgress) * mix(dash, 1.0, max(late, uFlash)) * blink;
       a = mix(a, core, uFlash);
       col = mix(uColor, vec3(1.0), 0.3 + 0.5 * late + 0.2 * uFlash);
@@ -207,6 +208,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
           uTime: { value: 0 },
           uAlpha: { value: 1 },
           uFlash: { value: 0 },
+          uCalm: { value: 0 },
         },
         vertexShader: VERT,
         fragmentShader: LANE_FRAG,
@@ -431,7 +433,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
         }
       }
     },
-    update(s, dt, enemyPos, playerPos) {
+    update(s, dt, enemyPos, playerPos, calm = false) {
       time += dt;
 
       for (const sl of slashes) {
@@ -513,6 +515,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
           u.uAlpha.value = 1 - k;
         }
         u.uTime.value = time;
+        u.uCalm.value = calm ? 1 : 0;
         let width: number;
         if (tg.mode === 'lunge') {
           // from the enemy's centre to where its leading edge will reach

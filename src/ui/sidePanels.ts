@@ -8,6 +8,15 @@ export interface RunStats {
   kills: number;
   wave: number;
   waves: number;
+  /** enemy groups of the current wave that have arrived, and how many it has */
+  group: number;
+  groups: number;
+}
+
+/** Best results from the save, for the right panel. */
+export interface BestStats {
+  clears: number;
+  fastestClear: number | null;
 }
 
 export const CONTROLS: { action: string; keys: string[] }[] = [
@@ -48,12 +57,12 @@ export interface StatsView {
   update(stats: RunStats): void;
 }
 
-/** Run stats: time, kills, wave. Cheap to call every frame (only changed text is written). */
+/** Run stats: time, kills, wave, group. Cheap to call every frame (only changed text is written). */
 export function buildStats(): StatsView {
   const dl = document.createElement('dl');
   dl.className = 'stats';
   const cells: Record<string, HTMLElement> = {};
-  for (const [key, label] of [['time', 'Time'], ['kills', 'Kills'], ['wave', 'Wave']] as const) {
+  for (const [key, label] of [['time', 'Time'], ['kills', 'Kills'], ['wave', 'Wave'], ['group', 'Group']] as const) {
     const dt = document.createElement('dt');
     dt.textContent = label;
     const dd = document.createElement('dd');
@@ -73,6 +82,7 @@ export function buildStats(): StatsView {
       put('time', formatTime(st.time));
       put('kills', String(st.kills));
       put('wave', `${st.wave} / ${st.waves}`);
+      put('group', st.group > 0 ? `${st.group} / ${st.groups}` : `– / ${st.groups}`);
     },
   };
 }
@@ -80,8 +90,8 @@ export function buildStats(): StatsView {
 export interface SidePanels {
   /** Where the comms feed goes when there is room beside the view. */
   commsHost: HTMLElement;
-  /** Updates the run stats shown in the right panel. */
-  update(stats: RunStats): void;
+  /** Updates the run stats and best results shown in the right panel. */
+  update(stats: RunStats, best: BestStats): void;
 }
 
 export function createSidePanels(left: HTMLElement, right: HTMLElement): SidePanels {
@@ -100,7 +110,33 @@ export function createSidePanels(left: HTMLElement, right: HTMLElement): SidePan
   h2.className = 'side__title';
   h2.textContent = 'Run';
   const stats = buildStats();
-  inner.append(h1, buildControls(), h2, stats.el);
+  // best results (from the save): fills the panel and gives a time to beat
+  const h3 = document.createElement('h2');
+  h3.className = 'side__title';
+  h3.textContent = 'Best';
+  const best = document.createElement('dl');
+  best.className = 'stats';
+  const bestCell = (label: string): HTMLElement => {
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    best.append(dt, dd);
+    return dd;
+  };
+  const clears = bestCell('Clears');
+  const fastest = bestCell('Fastest');
+  let bestKey = '';
+  inner.append(h1, buildControls(), h2, stats.el, h3, best);
   right.append(inner);
-  return { commsHost, update: (s) => stats.update(s) };
+  return {
+    commsHost,
+    update(s, b) {
+      stats.update(s);
+      const key = `${b.clears}/${b.fastestClear}`;
+      if (key === bestKey) return;
+      bestKey = key;
+      clears.textContent = String(b.clears);
+      fastest.textContent = b.fastestClear === null ? '–:––' : formatTime(b.fastestClear);
+    },
+  };
 }

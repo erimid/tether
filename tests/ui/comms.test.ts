@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { loadContent, COMMS_TRIGGERS } from '../../src/content/index';
-import { createCommsDirector, lineDuration } from '../../src/ui/comms';
+import { createCommsDirector, createHoldTimer, lineDuration } from '../../src/ui/comms';
 
 const content = loadContent();
 
@@ -30,5 +30,57 @@ describe('comms director', () => {
   });
   it('lines wait less when others are queued behind', () => {
     expect(lineDuration('x'.repeat(60), 2)).toBeLessThan(lineDuration('x'.repeat(60), 0));
+  });
+});
+
+describe('hold timer (comms lines wait while the game is paused)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('fires once after its time when never held', () => {
+    vi.useFakeTimers();
+    const t = createHoldTimer();
+    const fn = vi.fn();
+    t.start(1000, fn);
+    expect(t.pending).toBe(true);
+    vi.advanceTimersByTime(999);
+    expect(fn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(t.pending).toBe(false);
+  });
+
+  it('does not count down while held, and carries on with the time left', () => {
+    vi.useFakeTimers();
+    const t = createHoldTimer();
+    const fn = vi.fn();
+    t.start(1000, fn);
+    vi.advanceTimersByTime(400);
+    t.setHeld(true);
+    vi.advanceTimersByTime(60_000); // a long pause
+    expect(fn).not.toHaveBeenCalled();
+    expect(t.pending).toBe(true);
+    t.setHeld(false);
+    vi.advanceTimersByTime(599);
+    expect(fn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('a timer started while held waits for the release; cancel stops it for good', () => {
+    vi.useFakeTimers();
+    const t = createHoldTimer();
+    const fn = vi.fn();
+    t.setHeld(true);
+    t.start(300, fn);
+    vi.advanceTimersByTime(5000);
+    expect(fn).not.toHaveBeenCalled();
+    t.setHeld(false);
+    vi.advanceTimersByTime(300);
+    expect(fn).toHaveBeenCalledTimes(1);
+    t.start(300, fn);
+    t.cancel();
+    vi.advanceTimersByTime(1000);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(t.pending).toBe(false);
   });
 });

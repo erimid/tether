@@ -96,6 +96,8 @@ for (const kind of ['victory', 'defeat'] as const) {
       const st = (window as unknown as { __tether: { state: any } }).__tether.state;
       if (k === 'victory') {
         st.encounter.index = 4;
+        // every group of the last encounter counts as sent, so the room is really clear
+        st.encounter.reinforced = 99;
         for (const e of st.enemies) e.state = 'dead';
       } else {
         st.settings.godMode = false;
