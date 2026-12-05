@@ -1,0 +1,24 @@
+{
+  "introDuration": 2,
+  "spawnPoints": [
+    { "x": 1.5, "z": 1.5 },
+    { "x": 14.5, "z": 1.5 },
+    { "x": 1.5, "z": 10.5 },
+    { "x": 14.5, "z": 10.5 },
+    { "x": 8, "z": 1.2 },
+    { "x": 8, "z": 10.8 },
+    { "x": 1.2, "z": 6 },
+    { "x": 14.8, "z": 6 },
+    { "x": 4.5, "z": 1.5 },
+    { "x": 11.5, "z": 1.5 },
+    { "x": 4.5, "z": 10.5 },
+    { "x": 11.5, "z": 10.5 }
+  ],
+  "list": [
+    { "enemies": [{ "kind": "rusher", "count": 3 }] },
+    { "enemies": [{ "kind": "rusher", "count": 2 }, { "kind": "shooter", "count": 2 }] },
+    { "enemies": [{ "kind": "jammer", "count": 1 }, { "kind": "rusher", "count": 2 }, { "kind": "shooter", "count": 1 }] },
+    { "enemies": [{ "kind": "jammer", "count": 2 }, { "kind": "rusher", "count": 2 }, { "kind": "shooter", "count": 3 }] },
+    { "enemies": [{ "kind": "elite", "count": 1 }, { "kind": "rusher", "count": 2 }] }
+  ]
+}

@@ -7,6 +7,8 @@
 import playerJson from './player.json';
 import linkJson from './link.json';
 import weaponsJson from './weapons.json';
+import enemiesJson from './enemies.json';
+import encountersJson from './encounters.json';
 
 export interface Vec2Content { x: number; z: number }
 export interface PillarContent { pos: Vec2Content; r: number }
@@ -67,10 +69,59 @@ export interface WeaponsContent {
   phaseStep: { distance: number; cost: number; damage: number; pathRadius: number; invuln: number; cooldown: number };
 }
 
+export type EnemyKindName = 'rusher' | 'shooter' | 'jammer' | 'elite';
+export const ENEMY_KINDS: readonly EnemyKindName[] = ['rusher', 'shooter', 'jammer', 'elite'];
+
+/**
+ * One enemy kind. Behaviour comes from which optional sections it has:
+ * - `lunge` (melee): chase the player; once its centre is within `triggerRange`
+ *   of the player's centre, wind up for `windup` s (standing still, aim locked at
+ *   the start), then dash `distance` units over `duration` s, dealing `damage`
+ *   once on contact, then stand still for `recover` s.
+ * - `bolt` (ranged, needs `keepAway`): when off cooldown and no further than
+ *   `keepAway.max`, wind up `windup` s, then fire a bolt of `radius` at the player
+ *   at `speed` u/s for `damage`, which expires after `life` s. The next windup can
+ *   start `cooldown` s after the shot.
+ * - `keepAway`: walk to stay between `min` and `max` units (centre to centre)
+ *   from the player. Without `lunge` or `keepAway` the enemy just walks at the player.
+ * - `jam`: drains `perSec` link per second while the player is within `radius`.
+ * `knockbackTaken` scales knockback from the player's weapons (1 = full, 0.3 = 30%).
+ */
+export interface EnemyKindContent {
+  hp: number;
+  /** units per second */
+  speed: number;
+  radius: number;
+  knockbackTaken: number;
+  lunge?: { triggerRange: number; windup: number; distance: number; duration: number; damage: number; recover: number };
+  bolt?: { windup: number; speed: number; damage: number; cooldown: number; radius: number; life: number };
+  keepAway?: { min: number; max: number };
+  jam?: { radius: number; perSec: number };
+}
+
+export interface EnemiesContent {
+  /** seconds every new enemy spends in the `spawning` state: no collision, can't act or be hit */
+  spawnDuration: number;
+  kinds: Record<EnemyKindName, EnemyKindContent>;
+}
+
+/**
+ * The fixed encounter sequence. Each encounter has an `introDuration` s intro,
+ * then its enemies appear at the `spawnPoints` furthest from the player (one
+ * point each, so there must be at least as many points as the biggest encounter).
+ */
+export interface EncountersContent {
+  introDuration: number;
+  spawnPoints: Vec2Content[];
+  list: { enemies: { kind: EnemyKindName; count: number }[] }[];
+}
+
 export interface Content {
   player: PlayerContent;
   link: LinkContent;
   weapons: WeaponsContent;
+  enemies: EnemiesContent;
+  encounters: EncountersContent;
 }
 
 /** Raw, unvalidated file contents, keyed like `Content`. */
@@ -80,6 +131,8 @@ const defaultSources: ContentSources = {
   player: playerJson,
   link: linkJson,
   weapons: weaponsJson,
+  enemies: enemiesJson,
+  encounters: encountersJson,
 };
 
 export class ContentError extends Error {
@@ -118,6 +171,21 @@ class Reader {
 
   vec(path: string): Vec2Content {
     return { x: this.num(`${path}.x`), z: this.num(`${path}.z`) };
+  }
+
+  has(path: string): boolean {
+    try {
+      this.get(path);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  str(path: string): string {
+    const v = this.get(path);
+    if (typeof v !== 'string') throw new ContentError(this.file, `field "${path}" must be text (got ${JSON.stringify(v)})`);
+    return v;
   }
 
   arr(path: string): unknown[] {
@@ -212,15 +280,113 @@ function validateWeapons(raw: unknown): WeaponsContent {
   };
 }
 
+function validateEnemies(raw: unknown): EnemiesContent {
+  const file = 'enemies.json';
+  const r = new Reader(file, raw);
+  const kind = (k: EnemyKindName): EnemyKindContent => {
+    const p = `kinds.${k}`;
+    const out: EnemyKindContent = {
+      hp: r.num(`${p}.hp`, { positive: true }),
+      speed: r.num(`${p}.speed`, { min: 0 }),
+      radius: r.num(`${p}.radius`, { positive: true }),
+      knockbackTaken: r.num(`${p}.knockbackTaken`, { min: 0 }),
+    };
+    if (r.has(`${p}.lunge`)) {
+      const q = `${p}.lunge`;
+      out.lunge = {
+        triggerRange: r.num(`${q}.triggerRange`, { min: 0 }),
+        windup: r.num(`${q}.windup`, { min: 0 }),
+        distance: r.num(`${q}.distance`, { min: 0 }),
+        duration: r.num(`${q}.duration`, { positive: true }),
+        damage: r.num(`${q}.damage`, { min: 0 }),
+        recover: r.num(`${q}.recover`, { min: 0 }),
+      };
+    }
+    if (r.has(`${p}.bolt`)) {
+      const q = `${p}.bolt`;
+      out.bolt = {
+        windup: r.num(`${q}.windup`, { min: 0 }),
+        speed: r.num(`${q}.speed`, { positive: true }),
+        damage: r.num(`${q}.damage`, { min: 0 }),
+        cooldown: r.num(`${q}.cooldown`, { min: 0 }),
+        radius: r.num(`${q}.radius`, { positive: true }),
+        life: r.num(`${q}.life`, { positive: true }),
+      };
+    }
+    if (r.has(`${p}.keepAway`)) {
+      const min = r.num(`${p}.keepAway.min`, { min: 0 });
+      const max = r.num(`${p}.keepAway.max`, { min: 0 });
+      if (min > max) {
+        throw new ContentError(file, `field "${p}.keepAway.min" must be at most keepAway.max (${max}) (got ${min})`);
+      }
+      out.keepAway = { min, max };
+    }
+    if (r.has(`${p}.jam`)) {
+      out.jam = { radius: r.num(`${p}.jam.radius`, { min: 0 }), perSec: r.num(`${p}.jam.perSec`, { min: 0 }) };
+    }
+    if (out.lunge && out.bolt) throw new ContentError(file, `kind "${k}" can have "lunge" or "bolt", not both`);
+    if (out.bolt && !out.keepAway) throw new ContentError(file, `field "${p}.keepAway" is needed by "bolt"`);
+    return out;
+  };
+  const kinds = {} as Record<EnemyKindName, EnemyKindContent>;
+  for (const k of ENEMY_KINDS) kinds[k] = kind(k);
+  return { spawnDuration: r.num('spawnDuration', { min: 0 }), kinds };
+}
+
+/** Needs the validated player (arena) and enemies (radii) to check spawn points. */
+function validateEncounters(raw: unknown, player: PlayerContent, enemies: EnemiesContent): EncountersContent {
+  const file = 'encounters.json';
+  const r = new Reader(file, raw);
+  const maxR = Math.max(...ENEMY_KINDS.map((k) => enemies.kinds[k].radius));
+  const spawnPoints = r.arr('spawnPoints').map((_, i) => {
+    const p = r.vec(`spawnPoints.${i}`);
+    const { w, d, pillars } = player.arena;
+    if (p.x < maxR || p.x > w - maxR || p.z < maxR || p.z > d - maxR) {
+      throw new ContentError(file, `field "spawnPoints.${i}" must be at least ${maxR} inside the ${w} x ${d} arena`);
+    }
+    for (const pl of pillars) {
+      if (Math.hypot(p.x - pl.pos.x, p.z - pl.pos.z) < pl.r + maxR) {
+        throw new ContentError(file, `field "spawnPoints.${i}" is too close to the pillar at (${pl.pos.x}, ${pl.pos.z})`);
+      }
+    }
+    return p;
+  });
+  const list = r.arr('list').map((_, i) => ({
+    enemies: r.arr(`list.${i}.enemies`).map((__, j) => {
+      const q = `list.${i}.enemies.${j}`;
+      const kind = r.str(`${q}.kind`);
+      if (!(ENEMY_KINDS as readonly string[]).includes(kind)) {
+        throw new ContentError(file, `field "${q}.kind" must be one of ${ENEMY_KINDS.join(', ')} (got "${kind}")`);
+      }
+      const count = r.num(`${q}.count`, { min: 1 });
+      if (!Number.isInteger(count)) throw new ContentError(file, `field "${q}.count" must be a whole number (got ${count})`);
+      return { kind: kind as EnemyKindName, count };
+    }),
+  }));
+  if (list.length === 0) throw new ContentError(file, 'field "list" must have at least one encounter');
+  list.forEach((enc, i) => {
+    const n = enc.enemies.reduce((a, g) => a + g.count, 0);
+    if (n === 0) throw new ContentError(file, `field "list.${i}.enemies" must have at least one enemy`);
+    if (n > spawnPoints.length) {
+      throw new ContentError(file, `encounter ${i} has ${n} enemies but there are only ${spawnPoints.length} spawnPoints`);
+    }
+  });
+  return { introDuration: r.num('introDuration', { min: 0 }), spawnPoints, list };
+}
+
 /**
  * Validates and returns all game content. Pass `overrides` to replace one or
  * more files (used by tests and, later, the debug tuning panel).
  */
 export function loadContent(overrides: Partial<ContentSources> = {}): Content {
   const src: ContentSources = { ...defaultSources, ...overrides };
+  const player = validatePlayer(src.player);
+  const enemies = validateEnemies(src.enemies);
   return {
-    player: validatePlayer(src.player),
+    player,
     link: validateLink(src.link),
     weapons: validateWeapons(src.weapons),
+    enemies,
+    encounters: validateEncounters(src.encounters, player, enemies),
   };
 }
