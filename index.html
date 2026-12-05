@@ -15,21 +15,56 @@
         overflow: hidden;
         background: #0b0d13;
       }
-      /* Space beside the 16:9 game view (wide screens): the scene's night
-         background with a soft violet-blue glow, never plain black bars. Side
-         UI panels fill it later. */
       #app {
         position: fixed;
         inset: 0;
         overflow: hidden;
+        background: #0b0d13;
+      }
+      /* Side panels: the space beside the 16:9 game view on wide screens.
+         Dark riveted steel in the A3 palette with a violet trim along the
+         view's edge, so it reads as UI chrome, never as black letterbox bars.
+         Width = (window - 16:9 view) / 2, so they vanish when the view fills
+         the window. Empty containers for now: Task 9 puts the comms (left)
+         and stats (right) panels in them. */
+      .side-panel {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: max(0px, calc((100vw - 100vh * 16 / 9) / 2));
+        box-sizing: border-box;
+        overflow: hidden;
+        --rivet: radial-gradient(circle, #4a5170 0 1.6px, #2a3044 2.2px, #0f121b 3px, transparent 3.6px);
+        --seams: repeating-linear-gradient(180deg, transparent 0 178px, #0c0e16 178px 180px, #2b3146 180px 181px, transparent 181px 182px);
+        --stripes: repeating-linear-gradient(135deg, rgba(160, 175, 220, 0.025) 0 7px, transparent 7px 14px);
+      }
+      .side-panel--left {
+        left: 0;
         background:
-          radial-gradient(ellipse 70% 90% at 50% 45%, #161a2a 0%, rgba(11, 13, 19, 0) 70%),
-          linear-gradient(180deg, #0e1119 0%, #0b0d13 55%, #090a0f 100%);
+          linear-gradient(270deg, #6b5a92 0 2px, #0b0d14 2px 4px, rgba(107, 90, 146, 0.18) 4px 5px, transparent 5px),
+          var(--rivet) right 16px top 12px / 14px 60px repeat-y,
+          var(--rivet) left 14px top 42px / 14px 180px repeat-y,
+          var(--seams),
+          var(--stripes),
+          linear-gradient(90deg, #161a27 0%, #1c2030 55%, #20253a 100%);
+      }
+      .side-panel--right {
+        right: 0;
+        background:
+          linear-gradient(90deg, #6b5a92 0 2px, #0b0d14 2px 4px, rgba(107, 90, 146, 0.18) 4px 5px, transparent 5px),
+          var(--rivet) left 16px top 12px / 14px 60px repeat-y,
+          var(--rivet) right 14px top 42px / 14px 180px repeat-y,
+          var(--seams),
+          var(--stripes),
+          linear-gradient(270deg, #161a27 0%, #1c2030 55%, #20253a 100%);
       }
     </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <aside class="side-panel side-panel--left" id="side-left" aria-label="Comms"></aside>
+      <aside class="side-panel side-panel--right" id="side-right" aria-label="Stats"></aside>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

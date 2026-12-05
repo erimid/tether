@@ -2,7 +2,7 @@ import { VERSION, COMMIT } from './version';
 import { mountVersionBadge } from './ui/versionBadge';
 import { loadContent } from './content/index';
 import { createState, step } from './rules/step';
-import { spawnEnemy } from './rules/enemies';
+import { applyShowcase } from './debug/showcase';
 import type { GameEvent, InputFrame } from './rules/types';
 import { startLoop } from './loop';
 import { createRenderer } from './render/renderer';
@@ -16,29 +16,12 @@ const content = loadContent();
 const state = createState(content);
 const view = createRenderer(app, { spawnDuration: content.enemies.spawnDuration });
 
-// `?showcase` (screenshots only): one of each enemy kind next to the replica,
-// god mode on, so `npm run shots` can show every silhouette. `?showcase=spawning`
-// also freezes the sim with the enemies half-way through rising in. Replaced by
-// the debug panel's spawn tools later.
-const showcase = new URLSearchParams(location.search).get('showcase');
-const frozen = showcase === 'spawning';
-if (showcase !== null) {
-  state.settings.godMode = true;
-  state.encounter.status = 'fighting';
-  const spots: [Parameters<typeof spawnEnemy>[1], number, number][] = [
-    ['rusher', 5.5, 7.5],
-    ['shooter', 13, 3],
-    ['jammer', 10.5, 4.5],
-    ['elite', 3.5, 9.5],
-  ];
-  for (const [kind, x, z] of spots) {
-    const e = spawnEnemy(state, kind, { x, z }, content);
-    if (frozen) e.t = content.enemies.spawnDuration * 0.5;
-  }
-  if (frozen) {
-    // a bolt in flight, to show how projectiles look
-    state.projectiles.push({ id: state.nextId++, pos: { x: 10.5, z: 4.6 }, vel: { x: -8, z: 4.5 }, damage: 0, life: 1, radius: 0.15 });
-  }
+// `?showcase` URL mode, for screenshots only: honoured by the dev server and
+// by `npm run shots` (built with `--mode shots`), never by the shipped build,
+// where this branch is constant-false and tree-shaken away.
+let frozen = false;
+if (import.meta.env.DEV || import.meta.env.MODE === 'shots') {
+  frozen = applyShowcase(state, content, location.search);
 }
 
 // Input is idle until the input task: stand still, aim right, press nothing.

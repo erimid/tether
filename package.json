@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
     "smoke": "npm run build && playwright test",
-    "shots": "npm run build && playwright test -c playwright.shots.config.ts"
+    "shots": "tsc --noEmit && vite build --mode shots --outDir dist-shots && playwright test -c playwright.shots.config.ts"
   },
   "dependencies": {
     "three": "0.160.0"
