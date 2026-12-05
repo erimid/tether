@@ -25,6 +25,39 @@ export interface Sfx {
   readonly unlocked: boolean;
 }
 
+export interface LoopState {
+  drone: boolean;
+  alarm: boolean;
+}
+
+/** Which warning loops should be running after these events (pure; order matters). */
+export function nextLoopState(prev: LoopState, events: readonly GameEvent[]): LoopState {
+  let { drone, alarm } = prev;
+  for (const e of events) {
+    switch (e.type) {
+      case 'linkLow':
+        drone = true;
+        break;
+      case 'linkRestored':
+        drone = false;
+        break;
+      case 'pullAwayStart':
+        alarm = true;
+        break;
+      case 'pullAwayEnd':
+        alarm = false;
+        break;
+      case 'victory':
+      case 'defeat':
+        drone = alarm = false;
+        break;
+      default:
+        break;
+    }
+  }
+  return { drone, alarm };
+}
+
 interface Loop {
   stop(): void;
 }
@@ -77,7 +110,7 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
     if (!ctx || !bus) return;
     const c = ctx;
     const dur = l.stretch && span ? span : l.dur;
-    const attack = l.stretch && span ? Math.min(dur, l.attack * (span / l.dur)) : l.attack;
+    const attack = Math.min(dur, l.stretch && span ? l.attack * (span / l.dur) : l.attack);
     const t0 = c.currentTime + l.delay + 0.005;
     const src = l.wave === 'noise' ? c.createBufferSource() : c.createOscillator();
     let out: AudioNode = src;
@@ -117,7 +150,7 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
     }
     const g = c.createGain();
     g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(l.gain, t0 + Math.max(attack, m.rampSec));
+    g.gain.linearRampToValueAtTime(l.gain, t0 + Math.min(dur, Math.max(attack, m.rampSec)));
     g.gain.linearRampToValueAtTime(0, t0 + dur);
     out.connect(g).connect(bus);
     const end = t0 + dur + 0.02;
@@ -258,7 +291,21 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
     },
     stopLoops,
     handle(events) {
-      if (!ctx || paused) return;
+      if (!ctx) return;
+      // Loop state is kept in sync even while paused (the context is suspended, so
+      // a loop started or stopped here takes effect audibly on resume).
+      const want = nextLoopState({ drone: drone !== null, alarm: alarm !== null }, events);
+      if (want.drone && !drone) drone = startDrone();
+      else if (!want.drone && drone) {
+        drone.stop();
+        drone = null;
+      }
+      if (want.alarm && !alarm) alarm = startAlarm();
+      else if (!want.alarm && alarm) {
+        alarm.stop();
+        alarm = null;
+      }
+      if (paused) return;
       const used = { hit: 0, kill: 0, windup: 0, swing: 0, shot: 0 };
       const one = (name: SoundName, cap?: keyof typeof used, sting = false): void => {
         if (cap && used[cap]++ >= m.maxPerBatch[cap]) return;
@@ -267,7 +314,10 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
       for (const e of events) {
         switch (e.type) {
           case 'swing':
-            if (used.swing++ < m.maxPerBatch.swing) play(cfg.swing[e.step - 1]);
+            if (used.swing++ < m.maxPerBatch.swing) {
+              const layers = cfg.swing[e.step - 1];
+              if (layers) play(layers);
+            }
             break;
           case 'hit':
             one('hit', 'hit');
@@ -296,26 +346,10 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
           case 'encounterCleared':
             one('cleared');
             break;
-          case 'linkLow':
-            drone ??= startDrone();
-            break;
-          case 'linkRestored':
-            drone?.stop();
-            drone = null;
-            break;
-          case 'pullAwayStart':
-            alarm ??= startAlarm();
-            break;
-          case 'pullAwayEnd':
-            alarm?.stop();
-            alarm = null;
-            break;
           case 'victory':
-            stopLoops();
             one('victory', undefined, true);
             break;
           case 'defeat':
-            stopLoops();
             one('defeat', undefined, true);
             break;
           default:
