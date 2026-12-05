@@ -1,0 +1,156 @@
+// Player weapons: the arc cutter melee combo and the phase step.
+import type { Content, GameEvent, GameState, InputFrame, Vec2 } from './types';
+import { sweepCircle } from './movement';
+import { controlModifiers, trySpendLink } from './link';
+
+/** Timer leftovers below this count as zero. */
+const EPS = 1e-9;
+
+function tick(t: number, dt: number): number {
+  const v = t - dt;
+  return v < EPS ? 0 : v;
+}
+
+function unit(v: Vec2): Vec2 | null {
+  const l = Math.hypot(v.x, v.z);
+  return l > 1e-6 ? { x: v.x / l, z: v.z / l } : null;
+}
+
+/** Direction from the player to the aim point, or the current facing if they coincide. */
+function aimDir(s: GameState, aim: Vec2): Vec2 {
+  const p = s.player;
+  return unit({ x: aim.x - p.pos.x, z: aim.z - p.pos.z }) ?? { ...p.facing };
+}
+
+/** Distance from `q` to the segment a-b. */
+function segmentDistance(q: Vec2, a: Vec2, b: Vec2): number {
+  const abx = b.x - a.x;
+  const abz = b.z - a.z;
+  const len2 = abx * abx + abz * abz;
+  const u = len2 > 0 ? Math.min(1, Math.max(0, ((q.x - a.x) * abx + (q.z - a.z) * abz) / len2)) : 0;
+  return Math.hypot(q.x - (a.x + abx * u), q.z - (a.z + abz * u));
+}
+
+/**
+ * Deals `amount` damage to enemy `id`. `pos` is where the hit landed, for effects.
+ * Emits `hit`, plus `enemyDied` (and sets the enemy's state to 'dead', HP to 0)
+ * when its HP reaches 0 or below. Dead, spawning and unknown enemies can't be hit:
+ * nothing changes and no events are returned.
+ */
+export function damageEnemy(s: GameState, id: number, amount: number, pos: Vec2): GameEvent[] {
+  const e = s.enemies.find((x) => x.id === id);
+  if (!e || e.state === 'dead' || e.state === 'spawning') return [];
+  e.hp -= amount;
+  const events: GameEvent[] = [{ type: 'hit', targetId: id, damage: amount, pos: { ...pos } }];
+  if (e.hp <= 0) {
+    e.hp = 0;
+    e.state = 'dead';
+    events.push({ type: 'enemyDied', id, kind: e.kind, pos: { ...e.pos } });
+  }
+  return events;
+}
+
+const hittable = (s: GameState) => s.enemies.filter((e) => e.state !== 'dead' && e.state !== 'spawning');
+
+/**
+ * Arc cutter combo and phase step, for one fixed step. Mutates `s`.
+ *
+ * Combo: an attack press swings as soon as `combo.cooldown` is 0. Hits go 1, 2, 3;
+ * after each of hits 1 and 2 there is a `betweenHits` gap, and a press within
+ * `chainWindow` of the last swing continues the combo (otherwise it starts again
+ * at hit 1). After hit 3 comes `recovery`, then the combo restarts at hit 1. A
+ * press during the between-hits gap is queued and swings when the gap ends; a
+ * press during recovery is dropped. Holding attack (pressed every frame) therefore
+ * swings 1, 2, 3, recovers, and repeats, never more than one swing per gap.
+ * A swing is instant: it hits each live enemy inside the arc once, the arc being
+ * `arcDeg` wide around the aim direction (measured to the enemy's centre) with
+ * `range` measured to the enemy's edge. Hit 3 knocks survivors `finisherKnockback`
+ * away from the player, stopped by walls and pillars.
+ *
+ * Phase step: when pressed and off cooldown, it is denied (`phaseDenied`, link
+ * unchanged) if specials are locked or the link is below `cost`. Otherwise it
+ * spends the link and moves the player the full `distance` toward the aim point
+ * (even if the aim point is nearer), stopping at the first wall or pillar in the
+ * way. Every live enemy whose edge is within `pathRadius` of the travelled path is
+ * damaged once. Then `invuln` seconds of invulnerability and a `cooldown`. A press
+ * during the cooldown does nothing at all (no event): the cooldown is short and the
+ * "no" cue is kept for the cases the player can fix (low or locked link).
+ * A running dash is cancelled by a phase step, so the step lands where it says.
+ *
+ * Does nothing while the player is dead.
+ */
+export function updateWeapons(s: GameState, input: InputFrame, dt: number, c: Content): GameEvent[] {
+  const events: GameEvent[] = [];
+  const p = s.player;
+  const cb = p.combo;
+
+  cb.cooldown = tick(cb.cooldown, dt);
+  cb.window = tick(cb.window, dt);
+  p.phase.cooldown = tick(p.phase.cooldown, dt);
+
+  if (cb.step === 3 && cb.cooldown === 0) cb.step = 0; // recovery over
+  if ((cb.step === 1 || cb.step === 2) && cb.window === 0) {
+    cb.step = 0; // chain window missed
+    cb.queued = false;
+  }
+
+  if (p.hp <= 0) return events;
+
+  if (input.phase && p.phase.cooldown === 0) events.push(...phaseStep(s, input, c));
+
+  if (input.attack && cb.cooldown > 0 && cb.step !== 3) cb.queued = true;
+  if ((input.attack || cb.queued) && cb.cooldown === 0) events.push(...swing(s, input, c));
+
+  return events;
+}
+
+function swing(s: GameState, input: InputFrame, c: Content): GameEvent[] {
+  const cfg = c.weapons.arcCutter;
+  const p = s.player;
+  const cb = p.combo;
+  const next = (cb.step + 1) as 1 | 2 | 3;
+  cb.step = next;
+  cb.cooldown = next === 3 ? cfg.recovery : cfg.betweenHits;
+  cb.window = cfg.chainWindow;
+  cb.queued = false;
+
+  const events: GameEvent[] = [{ type: 'swing', step: next }];
+  const dir = aimDir(s, input.aim);
+  const cosHalf = Math.cos(((cfg.arcDeg / 2) * Math.PI) / 180);
+  const damage = cfg.damage[next - 1];
+
+  for (const e of hittable(s)) {
+    const to = { x: e.pos.x - p.pos.x, z: e.pos.z - p.pos.z };
+    const d = Math.hypot(to.x, to.z);
+    if (d - e.radius > cfg.range) continue;
+    if (d > 1e-6 && (to.x * dir.x + to.z * dir.z) / d < cosHalf - EPS) continue;
+    events.push(...damageEnemy(s, e.id, damage, e.pos));
+    if (next === 3 && e.state !== 'dead' && cfg.finisherKnockback > 0) {
+      const away = unit(to) ?? dir;
+      e.pos = sweepCircle(s, e.pos, away, cfg.finisherKnockback, e.radius);
+    }
+  }
+  return events;
+}
+
+function phaseStep(s: GameState, input: InputFrame, c: Content): GameEvent[] {
+  const cfg = c.weapons.phaseStep;
+  const p = s.player;
+  // check the lock first so a locked press never spends link
+  if (controlModifiers(s, c).specialsLocked || !trySpendLink(s, cfg.cost)) return [{ type: 'phaseDenied' }];
+
+  const from = { ...p.pos };
+  const to = sweepCircle(s, from, aimDir(s, input.aim), cfg.distance, p.radius);
+  p.pos = { ...to };
+  p.dash.active = 0;
+  p.invuln = Math.max(p.invuln, cfg.invuln);
+  p.phase.cooldown = cfg.cooldown;
+
+  const events: GameEvent[] = [{ type: 'phase', from, to: { ...to } }];
+  for (const e of hittable(s)) {
+    if (segmentDistance(e.pos, from, to) - e.radius <= cfg.pathRadius + EPS) {
+      events.push(...damageEnemy(s, e.id, cfg.damage, e.pos));
+    }
+  }
+  return events;
+}

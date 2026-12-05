@@ -6,6 +6,7 @@
 // Validation throws a readable error that names the file and the missing field.
 import playerJson from './player.json';
 import linkJson from './link.json';
+import weaponsJson from './weapons.json';
 
 export interface Vec2Content { x: number; z: number }
 export interface PillarContent { pos: Vec2Content; r: number }
@@ -40,9 +41,36 @@ export interface LinkContent {
   penalties: { drift: { inputLag: number; wobble: number; wobbleHz: number } };
 }
 
+/** Player weapons. Distances in units, times in seconds. */
+export interface WeaponsContent {
+  /**
+   * Melee combo. `damage` has one entry per hit (exactly 3). `arcDeg` is the full
+   * width of the swing, centred on the aim direction; `range` reaches to the
+   * enemy's edge. `betweenHits` is the minimum gap between hits; `chainWindow`
+   * (from a swing) is how long the next press still continues the combo;
+   * `recovery` follows the last hit, which knocks enemies back `finisherKnockback`.
+   */
+  arcCutter: {
+    damage: number[];
+    arcDeg: number;
+    range: number;
+    betweenHits: number;
+    chainWindow: number;
+    recovery: number;
+    finisherKnockback: number;
+  };
+  /**
+   * A short teleport toward the aim point: `distance` units, costs `cost` link,
+   * deals `damage` to enemies within `pathRadius` of the path (plus their radius),
+   * then `invuln` seconds of invulnerability. `cooldown` counts from the step.
+   */
+  phaseStep: { distance: number; cost: number; damage: number; pathRadius: number; invuln: number; cooldown: number };
+}
+
 export interface Content {
   player: PlayerContent;
   link: LinkContent;
+  weapons: WeaponsContent;
 }
 
 /** Raw, unvalidated file contents, keyed like `Content`. */
@@ -51,6 +79,7 @@ export type ContentSources = { [K in keyof Content]: unknown };
 const defaultSources: ContentSources = {
   player: playerJson,
   link: linkJson,
+  weapons: weaponsJson,
 };
 
 export class ContentError extends Error {
@@ -154,6 +183,35 @@ function validateLink(raw: unknown): LinkContent {
   };
 }
 
+function validateWeapons(raw: unknown): WeaponsContent {
+  const r = new Reader('weapons.json', raw);
+  const hits = r.arr('arcCutter.damage');
+  if (hits.length !== 3) {
+    throw new ContentError('weapons.json', `field "arcCutter.damage" must list exactly 3 hits (got ${hits.length})`);
+  }
+  const arcDeg = r.num('arcCutter.arcDeg', { positive: true });
+  if (arcDeg > 360) throw new ContentError('weapons.json', `field "arcCutter.arcDeg" must be at most 360 (got ${arcDeg})`);
+  return {
+    arcCutter: {
+      damage: hits.map((_, i) => r.num(`arcCutter.damage.${i}`, { min: 0 })),
+      arcDeg,
+      range: r.num('arcCutter.range', { positive: true }),
+      betweenHits: r.num('arcCutter.betweenHits', { min: 0 }),
+      chainWindow: r.num('arcCutter.chainWindow', { min: 0 }),
+      recovery: r.num('arcCutter.recovery', { min: 0 }),
+      finisherKnockback: r.num('arcCutter.finisherKnockback', { min: 0 }),
+    },
+    phaseStep: {
+      distance: r.num('phaseStep.distance', { min: 0 }),
+      cost: r.num('phaseStep.cost', { min: 0 }),
+      damage: r.num('phaseStep.damage', { min: 0 }),
+      pathRadius: r.num('phaseStep.pathRadius', { min: 0 }),
+      invuln: r.num('phaseStep.invuln', { min: 0 }),
+      cooldown: r.num('phaseStep.cooldown', { min: 0 }),
+    },
+  };
+}
+
 /**
  * Validates and returns all game content. Pass `overrides` to replace one or
  * more files (used by tests and, later, the debug tuning panel).
@@ -163,5 +221,6 @@ export function loadContent(overrides: Partial<ContentSources> = {}): Content {
   return {
     player: validatePlayer(src.player),
     link: validateLink(src.link),
+    weapons: validateWeapons(src.weapons),
   };
 }

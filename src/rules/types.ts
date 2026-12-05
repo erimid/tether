@@ -24,7 +24,15 @@ export interface Player {
   dash: { active: number; cooldown: number; dir: Vec2 };
   /** seconds of invulnerability left */
   invuln: number;
-  combo: { step: 0 | 1 | 2 | 3; window: number; cooldown: number };
+  /**
+   * Arc cutter combo. step: the last hit landed (0 = none); window: seconds left to
+   * chain the next hit; cooldown: seconds until the next swing may start (the
+   * between-hits gap, or the recovery after hit 3); queued: an attack pressed
+   * during the between-hits gap, swung as soon as the gap ends.
+   */
+  combo: { step: 0 | 1 | 2 | 3; window: number; cooldown: number; queued: boolean };
+  /** phase step: seconds until it can be used again */
+  phase: { cooldown: number };
 }
 
 export type EnemyKind = 'rusher' | 'shooter' | 'jammer' | 'elite';
