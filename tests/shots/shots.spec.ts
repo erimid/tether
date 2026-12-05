@@ -18,10 +18,10 @@ for (const size of SIZES) {
     });
     page.on('pageerror', (e) => errors.push(e.message));
     await page.setViewportSize(size);
-    await page.goto('/');
-    await page.getByText('Click to start').click();
-    // intro (2 s) + spawn rise (0.8 s) + a moment of the fight
-    await page.waitForTimeout(4500);
+    // a representative mid-fight frame: encounter 4 on, HP and link partly used
+    // (god mode keeps HP there; an idle real run would just die by 0:07)
+    await page.goto('/?showcase=encounter4&hp=62&link=58');
+    await page.waitForTimeout(3500);
 
     const view = await page.locator('canvas.game-view').boundingBox();
     expect(view).not.toBeNull();
@@ -75,11 +75,14 @@ test('pause menu (stats inside it on a window with no side room)', async ({ page
 
 test('pause menu on an ultrawide keeps the side panels lit', async ({ page }) => {
   await page.setViewportSize({ width: 2560, height: 1080 });
-  await page.goto('/');
-  await page.getByText('Click to start').click();
-  await page.waitForTimeout(3500);
+  await page.goto('/?showcase=encounter4&hp=62&link=58');
+  await page.waitForTimeout(2500);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
+  const view = (await page.locator('canvas.game-view').boundingBox())!;
+  const scrim = (await page.locator('.menu--pause').boundingBox())!;
+  for (const k of ['x', 'y', 'width', 'height'] as const) expect(scrim[k], k).toBeCloseTo(view[k], 0);
+  expect(scrim.width).toBeLessThan(2560 - 400);
   await page.screenshot({ path: 'screenshots/ui-pause-2560x1080.png' });
 });
 
@@ -135,6 +138,24 @@ test('enemies rising in (spawning state)', async ({ page }) => {
   await page.goto('/?showcase=spawning');
   await page.waitForTimeout(1500);
   await page.screenshot({ path: 'screenshots/spawning-1280x720.png' });
+});
+
+test('resizing while paused rebuilds the pause content and keeps the scrim on the view', async ({ page }) => {
+  await page.setViewportSize({ width: 2560, height: 1080 });
+  await page.goto('/?showcase=encounter4&hp=62&link=58');
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await expect(page.locator('.menu--pause .menu__info')).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(500);
+  await expect(page.locator('.menu--pause .menu__info')).toHaveCount(1);
+  const view = (await page.locator('canvas.game-view').boundingBox())!;
+  const scrim = (await page.locator('.menu--pause').boundingBox())!;
+  for (const k of ['x', 'y', 'width', 'height'] as const) expect(scrim[k], k).toBeCloseTo(view[k], 0);
+  await page.setViewportSize({ width: 2560, height: 1080 });
+  await page.waitForTimeout(500);
+  await expect(page.locator('.menu--pause .menu__info')).toHaveCount(0);
 });
 
 test('resizing mid-fight keeps the view at most 16:9 and on screen', async ({ page }) => {

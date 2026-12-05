@@ -68,10 +68,28 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
     return b;
   };
 
+  let lastRect: { rect: DOMRect; container: DOMRect } | null = null;
+  // The scrim follows the 16:9 view (the title covers the whole window), so the
+  // side panels stay lit. Re-run on every show(), not only when the view moves.
+  const applyLayout = (): void => {
+    if (!lastRect) return;
+    const { rect, container } = lastRect;
+    const full = root.classList.contains('menu--title');
+    Object.assign(root.style, full
+      ? { left: '0', top: '0', width: '100%', height: '100%' }
+      : {
+          left: `${rect.left - container.left}px`,
+          top: `${rect.top - container.top}px`,
+          width: `${rect.width}px`,
+          height: `${rect.height}px`,
+        });
+  };
+
   const show = (kind: string, ...children: Node[]): void => {
     root.className = `menu menu--${kind}`;
     root.hidden = false;
     root.replaceChildren(...children);
+    applyLayout();
   };
   const hide = (): void => {
     root.hidden = true;
@@ -192,19 +210,15 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
       hide();
     },
     setStats(stats, isNarrow) {
+      const changed = isNarrow !== narrow;
       narrow = isNarrow;
+      // the pause content depends on the layout mode: rebuild it when that flips
+      if (changed && state === 'paused') showPause();
       pauseStats?.update(stats);
     },
     layout(rect, container) {
-      const full = root.classList.contains('menu--title');
-      Object.assign(root.style, full
-        ? { left: '0', top: '0', width: '100%', height: '100%' }
-        : {
-            left: `${rect.left - container.left}px`,
-            top: `${rect.top - container.top}px`,
-            width: `${rect.width}px`,
-            height: `${rect.height}px`,
-          });
+      lastRect = { rect, container };
+      applyLayout();
     },
     onFirstGesture(cb) {
       if (gestured) cb();
