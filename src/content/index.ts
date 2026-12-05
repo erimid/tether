@@ -9,6 +9,7 @@ import linkJson from './link.json';
 import weaponsJson from './weapons.json';
 import enemiesJson from './enemies.json';
 import encountersJson from './encounters.json';
+import fxJson from './fx.json';
 
 export interface Vec2Content { x: number; z: number }
 export interface PillarContent { pos: Vec2Content; r: number }
@@ -116,7 +117,53 @@ export interface EncountersContent {
   list: { enemies: { kind: EnemyKindName; count: number }[] }[];
 }
 
+/**
+ * Visual feel tuning (Task 8): read only by src/render, never by the rules.
+ * Times in seconds, sizes in arena units unless a name says otherwise.
+ */
+export interface FxContent {
+  /** each enemy kind's own colour (rim light, eyes, telegraphs), as "#rrggbb" */
+  enemyHues: Record<EnemyKindName, string>;
+  /** visual-only freeze on a hit; `heavy` is used for combo hit 3, phase-step hits and kills */
+  hitStop: { hit: number; heavy: number };
+  /**
+   * Screen shake. Each event adds "trauma" (0-1, capped at 1) which fades at
+   * `decayPerSec`; the view moves by at most `maxOffset` units, wobbling at `frequency` Hz.
+   */
+  shake: { maxOffset: number; decayPerSec: number; frequency: number; hit: number; heavy: number; kill: number; hurt: number };
+  /** arc cutter trail: `overreach` past the weapon range; hit 3 is `heavyScale` times bigger; `tilt` in radians */
+  slash: { life: number; heavyLife: number; heavyScale: number; height: number; innerRadius: number; overreach: number; tilt: number };
+  /** white flash on a struck enemy, the death pop, and the replica's flash when hurt */
+  hitFlash: { duration: number; deathDuration: number; hurtDuration: number };
+  spark: { life: number; size: number; killSize: number };
+  phaseTrail: { life: number; ghosts: number; streakWidth: number };
+  /** enemy rim light strength and the pool of their colour on the floor (opacity) */
+  rim: { strength: number; floorGlow: number };
+  /**
+   * shooter aim line narrows from `aimStartWidth` to `aimEndWidth`; telegraphs fade over `linger`;
+   * `coverOpacity`: how strongly a lunge lane's outline and arrow tip show through cover (0 = hidden)
+   */
+  telegraph: { aimStartWidth: number; aimEndWidth: number; linger: number; coverOpacity: number };
+  /**
+   * Windup pose. `crouch`: body height while winding up (1 = none). Lunging kinds
+   * (rusher, elite) also pulse toward white at `pulseHz`: `flare` is the peak
+   * (0-1), and the pulse never drops below `flareFloor` x `flare`.
+   */
+  windup: { crouch: number; flare: number; flareFloor: number; pulseHz: number };
+  /** jammer aura ring: base opacity, extra while the replica stands inside, pulse rate */
+  aura: { opacity: number; insideBoost: number; pulseHz: number };
+  /**
+   * Low-link screen-edge fuzz. `reach`: how far toward the centre it comes at
+   * full strength (0-1); `desaturate` 0-1; `otherModesScale`: strength when the
+   * penalty mode is not "fuzz" (there it is only a warning, not the penalty).
+   */
+  linkFuzz: { reach: number; desaturate: number; blurPx: number; noiseOpacity: number; easeSec: number; otherModesScale: number };
+  /** ship pulling away: edge pulse rate and strength, and how deep the cabin lights dip (0-1) */
+  pullAway: { pulseHz: number; edgeOpacity: number; flickerDepth: number };
+}
+
 export interface Content {
+  fx: FxContent;
   player: PlayerContent;
   link: LinkContent;
   weapons: WeaponsContent;
@@ -128,6 +175,7 @@ export interface Content {
 export type ContentSources = { [K in keyof Content]: unknown };
 
 const defaultSources: ContentSources = {
+  fx: fxJson,
   player: playerJson,
   link: linkJson,
   weapons: weaponsJson,
@@ -374,6 +422,85 @@ function validateEncounters(raw: unknown, player: PlayerContent, enemies: Enemie
   return { introDuration: r.num('introDuration', { min: 0 }), spawnPoints, list };
 }
 
+function validateFx(raw: unknown): FxContent {
+  const file = 'fx.json';
+  const r = new Reader(file, raw);
+  const time = (p: string) => r.num(p, { positive: true });
+  const size = (p: string) => r.num(p, { min: 0 });
+  const unit = (p: string) => {
+    const v = r.num(p, { min: 0 });
+    if (v > 1) throw new ContentError(file, `field "${p}" must be at most 1 (got ${v})`);
+    return v;
+  };
+  const hue = (p: string) => {
+    const v = r.str(p);
+    if (!/^#[0-9a-fA-F]{6}$/.test(v)) throw new ContentError(file, `field "${p}" must be a colour like "#ff5a2e" (got "${v}")`);
+    return v;
+  };
+  const enemyHues = {} as Record<EnemyKindName, string>;
+  for (const k of ENEMY_KINDS) enemyHues[k] = hue(`enemyHues.${k}`);
+  const ghosts = r.num('phaseTrail.ghosts', { min: 1 });
+  if (!Number.isInteger(ghosts) || ghosts > 12) {
+    throw new ContentError(file, `field "phaseTrail.ghosts" must be a whole number from 1 to 12 (got ${ghosts})`);
+  }
+  return {
+    enemyHues,
+    hitStop: { hit: size('hitStop.hit'), heavy: size('hitStop.heavy') },
+    shake: {
+      maxOffset: size('shake.maxOffset'),
+      decayPerSec: time('shake.decayPerSec'),
+      frequency: time('shake.frequency'),
+      hit: unit('shake.hit'),
+      heavy: unit('shake.heavy'),
+      kill: unit('shake.kill'),
+      hurt: unit('shake.hurt'),
+    },
+    slash: {
+      life: time('slash.life'),
+      heavyLife: time('slash.heavyLife'),
+      heavyScale: time('slash.heavyScale'),
+      height: size('slash.height'),
+      innerRadius: size('slash.innerRadius'),
+      overreach: size('slash.overreach'),
+      tilt: r.num('slash.tilt'),
+    },
+    hitFlash: {
+      duration: time('hitFlash.duration'),
+      deathDuration: time('hitFlash.deathDuration'),
+      hurtDuration: time('hitFlash.hurtDuration'),
+    },
+    spark: { life: time('spark.life'), size: time('spark.size'), killSize: time('spark.killSize') },
+    phaseTrail: { life: time('phaseTrail.life'), ghosts, streakWidth: time('phaseTrail.streakWidth') },
+    rim: { strength: size('rim.strength'), floorGlow: unit('rim.floorGlow') },
+    telegraph: {
+      aimStartWidth: time('telegraph.aimStartWidth'),
+      aimEndWidth: time('telegraph.aimEndWidth'),
+      linger: time('telegraph.linger'),
+      coverOpacity: unit('telegraph.coverOpacity'),
+    },
+    windup: {
+      crouch: time('windup.crouch'),
+      flare: unit('windup.flare'),
+      flareFloor: unit('windup.flareFloor'),
+      pulseHz: size('windup.pulseHz'),
+    },
+    aura: { opacity: unit('aura.opacity'), insideBoost: size('aura.insideBoost'), pulseHz: size('aura.pulseHz') },
+    linkFuzz: {
+      reach: unit('linkFuzz.reach'),
+      desaturate: unit('linkFuzz.desaturate'),
+      blurPx: size('linkFuzz.blurPx'),
+      noiseOpacity: unit('linkFuzz.noiseOpacity'),
+      easeSec: time('linkFuzz.easeSec'),
+      otherModesScale: unit('linkFuzz.otherModesScale'),
+    },
+    pullAway: {
+      pulseHz: size('pullAway.pulseHz'),
+      edgeOpacity: unit('pullAway.edgeOpacity'),
+      flickerDepth: unit('pullAway.flickerDepth'),
+    },
+  };
+}
+
 /**
  * Validates and returns all game content. Pass `overrides` to replace one or
  * more files (used by tests and, later, the debug tuning panel).
@@ -383,6 +510,7 @@ export function loadContent(overrides: Partial<ContentSources> = {}): Content {
   const player = validatePlayer(src.player);
   const enemies = validateEnemies(src.enemies);
   return {
+    fx: validateFx(src.fx),
     player,
     link: validateLink(src.link),
     weapons: validateWeapons(src.weapons),

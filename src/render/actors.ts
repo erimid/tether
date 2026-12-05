@@ -2,8 +2,9 @@
 // Reads GameState only. Each actor is drawn at a position interpolated between
 // the previous and current simulation step (see Interpolator).
 import * as THREE from 'three';
-import type { Enemy, EnemyKind, GameState, Projectile, Vec2 } from '../rules/types';
-import { ACTOR_OUTLINE, PALETTE, rimMaterial, toonMesh, type MaterialKit } from './materials';
+import type { Enemy, EnemyKind, GameEvent, GameState, Projectile, Vec2 } from '../rules/types';
+import type { FxContent } from '../content/index';
+import { ACTOR_OUTLINE, PALETTE, rimMaterial, toonMesh, xrayMaterial, type MaterialKit } from './materials';
 
 /** A jump longer than this in one step (phase step, restart) snaps instead of sliding. */
 const SNAP_DIST = 2.5;
@@ -86,27 +87,54 @@ interface EnemyView {
   yaw: number;
   /** per-view materials to dispose */
   owned: THREE.Material[];
+  /** this view's own toon materials: their emissive is the white hit flash */
+  flashMats: THREE.MeshToonMaterial[];
+  /** 1 right after a hit, fading to 0 */
+  flash: number;
+  /** pale pulse while a lunging kind winds up (0 = none) */
+  windup: number;
+  /** seconds left of the death pop (0 = alive) */
+  dying: number;
+  /** floor-level extras hidden during the death pop */
+  ground: THREE.Object3D[];
 }
 
 export interface ActorLayer {
   group: THREE.Group;
-  update(s: GameState, alpha: number): void;
+  /**
+   * Reacts to this frame's events at once (hit flash, death pop, hurt flash),
+   * even while a hit-stop holds the poses.
+   */
+  applyEvents(events: readonly GameEvent[]): void;
+  /**
+   * Poses every actor. `dt`: visual seconds since the last frame (0 while
+   * paused). `frozen`: a hit-stop is on, so poses and interpolation hold still
+   * and only the flashes are refreshed.
+   */
+  update(s: GameState, alpha: number, dt?: number, frozen?: boolean): void;
+  /** Where an enemy is drawn this frame (interpolated), or undefined if it has no view. */
+  enemyPosition(id: number): THREE.Vector3 | undefined;
+  /** Where the replica is drawn this frame (interpolated). */
+  playerPosition(): THREE.Vector3;
   dispose(): void;
 }
 
-const ENEMY_COLORS: Record<EnemyKind, { body: string; accent: string; eye: string }> = {
-  rusher: { body: '#8a3f34', accent: PALETTE.dark, eye: '#ff5a3d' },
-  shooter: { body: '#7a7048', accent: PALETTE.dark, eye: '#ffd25e' },
-  jammer: { body: '#3e5f63', accent: PALETTE.dark, eye: '#ff4fa0' },
-  elite: { body: '#5a2630', accent: '#33262c', eye: '#ff8a3d' },
+// Body colours. Eyes, rim light and floor glow use the kind's own hue from
+// fx.json (rusher red-orange, shooter amber, jammer teal, elite magenta).
+const ENEMY_COLORS: Record<EnemyKind, { body: string; accent: string }> = {
+  rusher: { body: '#b8604c', accent: PALETTE.dark },
+  shooter: { body: '#7a7048', accent: PALETTE.dark },
+  jammer: { body: '#3e5f63', accent: PALETTE.dark },
+  elite: { body: '#57264a', accent: '#33262c' },
 };
+const ENEMY_KIND_LIST: readonly EnemyKind[] = ['rusher', 'shooter', 'jammer', 'elite'];
 
 /**
  * `spawnDuration`: seconds an enemy spends in 'spawning' (content), used to
  * work out how far it has risen. Without it, the first spawning timer seen for
  * each enemy is taken as the full duration.
  */
-export function createActorLayer(kit: MaterialKit, spawnDuration?: number): ActorLayer {
+export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?: number): ActorLayer {
   const group = new THREE.Group();
   group.name = 'actors';
   const geoms: THREE.BufferGeometry[] = [];
@@ -131,12 +159,13 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
     return m;
   };
   /** outlined toon part added to `parent` */
-  const part = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, outline = ACTOR_OUTLINE) => {
+  const plainPart = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, outline = ACTOR_OUTLINE) => {
     const m = toonMesh(geo, mat, kit, outline);
     m.position.set(x, y, z);
     parent.add(m);
     return m;
   };
+  const part = plainPart;
   const glowPart = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
@@ -152,9 +181,27 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
   const player = new THREE.Group();
   const playerBody = new THREE.Group();
   player.add(playerBody, blob(1.15));
-  const navy = kit.toon(PALETTE.replica);
-  part(playerBody, capsuleGeo, navy, 0, 0.52, 0);
-  part(playerBody, headGeo, kit.toon('#3a5a90'), 0, 1.26, 0);
+  // a faint violet pool under the replica, so it is never lost in the dark either
+  const playerGlowMat = new THREE.MeshBasicMaterial({
+    map: kit.glowTex,
+    color: PALETTE.violet,
+    transparent: true,
+    opacity: fx.rim.floorGlow * 0.8,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const playerGlowGeo = g(new THREE.PlaneGeometry(2.4, 2.4));
+  playerGlowGeo.rotateX(-Math.PI / 2);
+  const playerGlow = new THREE.Mesh(playerGlowGeo, playerGlowMat);
+  playerGlow.position.y = 0.014;
+  playerGlow.renderOrder = 1;
+  player.add(playerGlow);
+  // the replica's own materials: their emissive is its white flash when hurt
+  const playerMats = [kit.toonUnique(PALETTE.replica), kit.toonUnique('#3a5a90')];
+  part(playerBody, capsuleGeo, playerMats[0], 0, 0.52, 0);
+  part(playerBody, headGeo, playerMats[1], 0, 1.26, 0);
+  let hurtFlash = 0;
   glowPart(playerBody, visorGeo, kit.glow(PALETTE.violet), 0.2, 1.28, 0);
   const blade = part(playerBody, bladeGeo, kit.toon(PALETTE.steel), 0.22, 0.62, 0.34, 0.015);
   const bladeEdge = glowPart(blade, g(new THREE.BoxGeometry(0.46, 0.015, 0.07)), kit.glow(PALETTE.violet), 0.02, 0.03, 0);
@@ -193,6 +240,9 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
   rusherClaw.rotateZ(-Math.PI / 2);
   const rusherEye = g(new THREE.BoxGeometry(0.08, 0.09, 0.5));
   const rusherFin = g(new THREE.BoxGeometry(0.42, 0.1, 0.08));
+  // pale back plate: the top of the shell, so the dome is light from above
+  const rusherPlate = g(new THREE.SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, 1.0));
+  rusherPlate.scale(0.44, 0.32, 0.585);
   // shooter: tall and thin, tapering mast with a barrel head
   const shooterMast = g(new THREE.CylinderGeometry(0.12, 0.2, 1.3, 10));
   const shooterHead = g(new THREE.BoxGeometry(0.3, 0.26, 0.26));
@@ -218,32 +268,81 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
   const eliteEye = g(new THREE.BoxGeometry(0.03, 0.035, 0.2));
 
   const views = new Map<number, EnemyView>();
+  /** ids whose `enemyDied` event has arrived: their view plays the death pop instead of vanishing */
+  const died = new Set<number>();
+
+  // per kind: rim light (fresnel shell), see-through silhouette behind cover, floor glow
+  const hueMats = {} as Record<EnemyKind, { rim: THREE.ShaderMaterial; xray: THREE.ShaderMaterial; floor: THREE.MeshBasicMaterial }>;
+  for (const k of ENEMY_KIND_LIST) {
+    hueMats[k] = {
+      rim: rimMaterial(fx.enemyHues[k], fx.rim.strength, 1.9),
+      // the elite is twice the size, so its own parts sit further apart
+      xray: xrayMaterial(fx.enemyHues[k], 0.45, k === 'elite' ? 1.5 : 0.8),
+      floor: new THREE.MeshBasicMaterial({
+        map: kit.glowTex,
+        color: fx.enemyHues[k],
+        transparent: true,
+        opacity: fx.rim.floorGlow,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    };
+  }
+  const hueGlowGeo = g(new THREE.PlaneGeometry(1, 1));
+  hueGlowGeo.rotateX(-Math.PI / 2);
 
   function buildEnemy(e: Enemy): EnemyView {
-    const col = ENEMY_COLORS[e.kind];
+    const col = { ...ENEMY_COLORS[e.kind], eye: fx.enemyHues[e.kind] };
+    const hue = hueMats[e.kind];
     const root = new THREE.Group();
     const body = new THREE.Group();
     const owned: THREE.Material[] = [];
+    const flashMats: THREE.MeshToonMaterial[] = [];
     const eyes = new THREE.MeshBasicMaterial({ color: col.eye, toneMapped: false });
     owned.push(eyes);
-    const bodyMat = kit.toon(col.body);
-    const accent = kit.toon(col.accent);
+    /** this view's own toon material (so it can flash white by itself) */
+    const own = (color: string) => {
+      const m = new THREE.MeshToonMaterial({ color, gradientMap: kit.gradientMap, emissive: '#000000' });
+      owned.push(m);
+      flashMats.push(m);
+      return m;
+    };
+    const bodyMat = own(col.body);
+    const accent = own(col.accent);
+    /** an outlined part with a rim-light shell in the kind's hue; `main` parts also show through cover */
+    const part = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, outline = ACTOR_OUTLINE, main = false) => {
+      const m = plainPart(parent, geo, mat, x, y, z, outline);
+      const shell = new THREE.Mesh(geo, hue.rim);
+      shell.scale.setScalar(1.07);
+      m.add(shell);
+      if (main) {
+        const x2 = new THREE.Mesh(geo, hue.xray);
+        x2.renderOrder = 10;
+        m.add(x2);
+      }
+      return m;
+    };
     let antennaMat: THREE.MeshBasicMaterial | undefined;
     let shadow = 1.3;
 
     switch (e.kind) {
-      case 'rusher':
-        part(body, rusherBody, bodyMat, 0, 0.32, 0);
-        part(body, rusherFin, accent, -0.05, 0.6, 0);
-        part(body, rusherClaw, accent, 0.42, 0.14, 0.26);
-        part(body, rusherClaw, accent, 0.42, 0.14, -0.26);
+      case 'rusher': {
+        part(body, rusherBody, bodyMat, 0, 0.32, 0, ACTOR_OUTLINE, true);
+        // pale fin and claws: the low, wide shape still reads with no colour at all
+        const bone = own('#d8d2c4');
+        part(body, rusherPlate, bone, 0, 0.32, 0);
+        part(body, rusherFin, bone, -0.05, 0.62, 0);
+        part(body, rusherClaw, bone, 0.42, 0.14, 0.26);
+        part(body, rusherClaw, bone, 0.42, 0.14, -0.26);
         glowPart(body, rusherEye, eyes, 0.36, 0.4, 0);
         shadow = 1.6;
         break;
+      }
       case 'shooter':
         part(body, shooterFoot, accent, 0, 0.05, 0);
-        part(body, shooterMast, bodyMat, 0, 0.75, 0);
-        part(body, shooterHead, bodyMat, 0, 1.5, 0);
+        part(body, shooterMast, bodyMat, 0, 0.75, 0, ACTOR_OUTLINE, true);
+        part(body, shooterHead, bodyMat, 0, 1.5, 0, ACTOR_OUTLINE, true);
         part(body, shooterBarrel, accent, 0.3, 1.47, 0);
         glowPart(body, shooterEye, eyes, 0.16, 1.56, 0);
         shadow = 1.0;
@@ -252,10 +351,10 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
         const hover = new THREE.Group();
         hover.name = 'hover';
         hover.position.y = 1.0;
-        part(hover, drum, bodyMat, 0, 0, 0);
+        part(hover, drum, bodyMat, 0, 0, 0, ACTOR_OUTLINE, true);
         part(hover, drumBand, accent, 0, 0.17, 0, 0.015);
         part(hover, drumBand, accent, 0, -0.17, 0, 0.015);
-        part(hover, antenna, kit.toon(PALETTE.steel), -0.12, 0.55, 0.1, 0.012);
+        plainPart(hover, antenna, kit.toon(PALETTE.steel), -0.12, 0.55, 0.1, 0.012);
         antennaMat = new THREE.MeshBasicMaterial({ color: col.eye, toneMapped: false });
         owned.push(antennaMat);
         glowPart(hover, antennaTip, antennaMat, -0.12, 0.88, 0.1);
@@ -271,12 +370,13 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
         const o = ACTOR_OUTLINE / 2;
         part(brute, eliteLeg, accent, 0, 0.17, 0.16, o);
         part(brute, eliteLeg, accent, 0, 0.17, -0.16, o);
-        part(brute, eliteTorso, bodyMat, 0, 0.66, 0, o);
-        part(brute, eliteHead, bodyMat, 0.16, 1.02, 0, o);
+        part(brute, eliteTorso, bodyMat, 0, 0.66, 0, o, true);
+        part(brute, eliteHead, bodyMat, 0.16, 1.02, 0, o, true);
         part(brute, elitePad, accent, -0.02, 0.9, 0.34, o);
         part(brute, elitePad, accent, -0.02, 0.9, -0.34, o);
-        const h1 = part(brute, eliteHorn, kit.toon('#d8d2c4'), 0.12, 1.18, 0.08, o);
-        const h2 = part(brute, eliteHorn, kit.toon('#d8d2c4'), 0.12, 1.18, -0.08, o);
+        const hornMat = own('#d8d2c4');
+        const h1 = part(brute, eliteHorn, hornMat, 0.12, 1.18, 0.08, o);
+        const h2 = part(brute, eliteHorn, hornMat, 0.12, 1.18, -0.08, o);
         h1.rotation.x = 0.4;
         h2.rotation.x = -0.4;
         glowPart(brute, eliteEye, eyes, 0.29, 1.04, 0);
@@ -300,7 +400,13 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
     owned.push(ring.material as THREE.Material);
     ring.position.y = 0.02;
     ring.scale.setScalar(e.radius / 0.5);
-    root.add(body, ring, blob(shadow));
+    // a pool of the kind's colour on the deck, so it is never lost in the dark
+    const floorGlow = new THREE.Mesh(hueGlowGeo, hue.floor);
+    floorGlow.position.y = 0.014;
+    floorGlow.scale.setScalar(e.radius * 6.5);
+    floorGlow.renderOrder = 1;
+    const shadowBlob = blob(shadow);
+    root.add(body, ring, shadowBlob, floorGlow);
     group.add(root);
     return {
       kind: e.kind,
@@ -313,6 +419,11 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
       spawnT0: Math.max(spawnDuration ?? e.t, 1e-3),
       yaw: yawOf(e.aimDir),
       owned,
+      flashMats,
+      flash: 0,
+      windup: 0,
+      dying: 0,
+      ground: [shadowBlob, floorGlow, ring],
     };
   }
 
@@ -323,6 +434,26 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
   }
 
   const white = new THREE.Color('#ffffff');
+
+  const setFlash = (v: EnemyView): void => {
+    const f = v.dying > 0 ? 1 : v.flash;
+    const glow = Math.max(f, v.windup);
+    for (const m of v.flashMats) m.emissive.setScalar(glow);
+    if (f > 0) v.eyes.color.copy(v.eyeColor).lerp(white, f);
+  };
+
+  /** The death pop: the body, flashed white, flattens into the deck and is gone. */
+  function updateDying(v: EnemyView, dt: number): boolean {
+    v.dying -= dt;
+    if (v.dying <= 0) return false;
+    const k = 1 - v.dying / fx.hitFlash.deathDuration;
+    const wide = 1 + 0.45 * k;
+    v.body.scale.set(wide, Math.max(0.03, 1 - k * k), wide);
+    v.body.position.set(0, 0, 0);
+    for (const o of v.ground) o.visible = false;
+    setFlash(v);
+    return true;
+  }
 
   function updateEnemy(v: EnemyView, e: Enemy, alpha: number, t: number): void {
     const p = interp.at(`e${e.id}`, e.pos, alpha, tmp);
@@ -346,13 +477,24 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
       v.body.scale.setScalar(1);
       v.ring.visible = false;
     }
+    v.body.position.x = 0;
+    v.body.position.z = 0;
+    // struck: a quick swell with the white flash
+    v.body.scale.multiplyScalar(1 + 0.14 * v.flash);
 
     // windup: crouch and eyes flare toward white; attack: lean in
     const flare = e.state === 'windup' ? 0.5 + 0.5 * Math.sin(t * 40) : 0;
     v.eyes.color.copy(v.eyeColor).lerp(white, flare * 0.7);
+    // lunging kinds (rusher, elite) also pulse pale all over: a value cue that needs no colour
+    const lunger = v.kind === 'rusher' || v.kind === 'elite';
+    const beat = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * fx.windup.pulseHz);
+    v.windup = e.state === 'windup' && lunger ? fx.windup.flare * (fx.windup.flareFloor + (1 - fx.windup.flareFloor) * beat) : 0;
     if (e.state === 'windup') {
-      v.body.scale.y *= 0.9;
-      v.body.rotation.z = 0.08;
+      // crouch and tremble: the windup reads by motion alone
+      v.body.scale.y *= fx.windup.crouch;
+      v.body.rotation.z = 0.1;
+      v.body.position.x = Math.sin(t * 61 + e.id) * 0.022;
+      v.body.position.z = Math.sin(t * 47 + e.id * 2) * 0.022;
     } else if (e.state === 'attack') {
       v.body.rotation.z = -0.25;
     } else {
@@ -420,9 +562,30 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
 
   return {
     group,
-    update(s, alpha) {
+    applyEvents(events) {
+      for (const ev of events) {
+        if (ev.type === 'hit') {
+          const v = views.get(ev.targetId);
+          if (v) {
+            v.flash = 1;
+            setFlash(v);
+          }
+        } else if (ev.type === 'enemyDied') {
+          died.add(ev.id);
+        } else if (ev.type === 'playerHurt') {
+          hurtFlash = 1;
+          for (const m of playerMats) m.emissive.setScalar(0.85);
+        }
+      }
+    },
+    enemyPosition: (id) => views.get(id)?.root.position,
+    playerPosition: () => player.position,
+    update(s, alpha, dt = 0, frozen = false) {
+      if (frozen) return; // hit-stop: every pose holds; flashes were set by applyEvents
       const t = s.time;
       interp.begin(s.time);
+      hurtFlash = Math.max(0, hurtFlash - dt / fx.hitFlash.hurtDuration);
+      for (const m of playerMats) m.emissive.setScalar(0.85 * hurtFlash);
 
       // player
       const pl = s.player;
@@ -444,14 +607,23 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
         if (e.state === 'dead') continue;
         alive.add(e.id);
         let v = views.get(e.id);
-        if (!v || v.kind !== e.kind) {
+        if (v) v.flash = Math.max(0, v.flash - dt / fx.hitFlash.duration);
+        if (!v || v.kind !== e.kind || v.dying > 0) {
           if (v) removeEnemy(e.id, v);
           v = buildEnemy(e);
           views.set(e.id, v);
         }
         updateEnemy(v, e, alpha, t);
+        setFlash(v);
       }
-      for (const [id, v] of views) if (!alive.has(id)) removeEnemy(id, v);
+      for (const [id, v] of views) {
+        if (alive.has(id)) continue;
+        // killed (its enemyDied event came): play the death pop, then go
+        if (v.dying === 0 && died.has(id)) v.dying = fx.hitFlash.deathDuration;
+        if (v.dying > 0 && updateDying(v, dt)) continue;
+        removeEnemy(id, v);
+      }
+      died.clear();
 
       // projectiles
       const live = new Set<number>();
@@ -480,6 +652,12 @@ export function createActorLayer(kit: MaterialKit, spawnDuration?: number): Acto
       for (const geo of geoms) geo.dispose();
       rim.dispose();
       xray.dispose();
+      playerGlowMat.dispose();
+      for (const k of ENEMY_KIND_LIST) {
+        hueMats[k].rim.dispose();
+        hueMats[k].xray.dispose();
+        hueMats[k].floor.dispose();
+      }
       haloMat.dispose();
       floorGlowMat.dispose();
     },

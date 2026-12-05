@@ -22,8 +22,12 @@ export interface Hold {
   group: THREE.Group;
   /** Everything the camera must keep in view (whole hold, walls included). */
   bounds: THREE.Box3;
-  /** Animates lights (lamp flicker, blinking indicators). `t` in seconds. */
-  update(t: number): void;
+  /**
+   * Animates lights (lamp flicker, blinking indicators). `t` in seconds.
+   * `dip` (0-1): how far the cabin lights sag right now, while the ship pulls
+   * away (0 = normal). The lamps take the full dip, the fill light a third of it.
+   */
+  update(t: number, dip?: number): void;
   dispose(): void;
 }
 
@@ -221,7 +225,8 @@ export function buildHold(w: number, d: number, pillars: readonly { pos: Vec2; r
 
   // ---- lights ---------------------------------------------------------------
   // Night recipe (A3), positions and ranges scaled from the 10 x 8 mockup room.
-  group.add(new THREE.AmbientLight(PALETTE.ambient, 0.55));
+  const ambient = new THREE.AmbientLight(PALETTE.ambient, 0.55);
+  group.add(ambient);
   const sun = new THREE.DirectionalLight(PALETTE.moon, 0.5);
   sun.position.set(w / 2 + 4, 8, d / 2 + 10);
   sun.target.position.set(w / 2, 0, d / 2);
@@ -267,9 +272,11 @@ export function buildHold(w: number, d: number, pillars: readonly { pos: Vec2; r
   return {
     group,
     bounds,
-    update(t) {
-      lampA.intensity = 30 + Math.sin(t * 13) * 0.8 + Math.sin(t * 3.1) * 1.2;
-      lampB.intensity = 28 + Math.sin(t * 11.3 + 1) * 0.8 + Math.sin(t * 2.7 + 2) * 1.2;
+    update(t, dip = 0) {
+      const lamps = 1 - dip;
+      lampA.intensity = (30 + Math.sin(t * 13) * 0.8 + Math.sin(t * 3.1) * 1.2) * lamps;
+      lampB.intensity = (28 + Math.sin(t * 11.3 + 1) * 0.8 + Math.sin(t * 2.7 + 2) * 1.2) * lamps;
+      ambient.intensity = 0.55 * (1 - dip / 3);
       indicators.forEach((m, k) => {
         (m.material as THREE.MeshToonMaterial).emissiveIntensity = Math.sin(t * 2.2 + k * 1.7) > 0 ? 1.2 : 0.25;
       });

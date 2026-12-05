@@ -2,14 +2,30 @@
 // 16:9 inside `container`), the cargo-hold scene, the actors and the camera.
 // It only reads GameState and GameEvents; it never changes them.
 import * as THREE from 'three';
-import type { GameEvent, GameState, Vec2 } from '../rules/types';
+import type { Content, GameEvent, GameState, Vec2 } from '../rules/types';
+import { controlModifiers } from '../rules/link';
+import { getSettings } from '../settings';
+import { createFxLayer, type FxLayer } from './fx';
+import { createEdgeOverlay, type EdgeOverlay } from './overlay';
+import { feelFromEvents, flickerDip, linkLowness, Shake, VisualClock } from './feel';
 import { createMaterialKit, PALETTE } from './materials';
 import { buildHold, type Hold } from './scene';
 import { createActorLayer, type ActorLayer } from './actors';
 import { boxCorners, createIsoCamera, fitCamera, fitViewport, ndcToFloor } from './camera';
 
 export interface GameRenderer {
-  render(s: GameState, alpha: number, events: GameEvent[]): void;
+  /**
+   * Draws one frame. `events`: everything the rules emitted since the last
+   * frame; they drive the effects (slash arcs, hit-stop, shake, telegraphs).
+   * `opts.holdFxAt`: the effects clock (see fxTime) never runs past this, so
+   * a pause menu or a frozen screenshot holds every effect mid-flight.
+   */
+  render(s: GameState, alpha: number, events: GameEvent[], opts?: { holdFxAt?: number }): void;
+  /**
+   * Seconds on the effects clock. It runs in real time except during a
+   * hit-stop, which is visual only: rule time never pauses for it.
+   */
+  fxTime(): number;
   /** The game view (canvas) rect in CSS px; UI lays out around it. */
   viewRect(): DOMRect;
   /** Unprojects a screen point (client px) onto the floor (y = 0). Rule coords, or null. */
@@ -29,11 +45,14 @@ function webglAvailable(): boolean {
 }
 
 export interface RendererOptions {
-  /** Seconds enemies spend spawning (content enemies.spawnDuration), for the rise-in animation. */
-  spawnDuration?: number;
+  /** The game content: effect tuning (fx.json), weapon reach and enemy attacks for the telegraphs. */
+  content: Content;
 }
 
-export function createRenderer(container: HTMLElement, opts: RendererOptions = {}): GameRenderer {
+export function createRenderer(container: HTMLElement, opts: RendererOptions): GameRenderer {
+  const content = opts.content;
+  const fxc = content.fx;
+  let overlay: EdgeOverlay | null = null;
   const canvas = document.createElement('canvas');
   canvas.className = 'game-view';
   Object.assign(canvas.style, { position: 'absolute', display: 'block', outline: 'none' } satisfies Partial<CSSStyleDeclaration>);
@@ -45,6 +64,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions = {
     canvas.style.top = `${vb.top}px`;
     canvas.style.width = `${vb.width}px`;
     canvas.style.height = `${vb.height}px`;
+    overlay?.layout(vb.left, vb.top, vb.width, vb.height);
     return { w: vb.width, h: vb.height };
   };
 
@@ -64,6 +84,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions = {
     container.appendChild(note);
     return {
       render() {},
+      fxTime: () => 0,
       viewRect: () => canvas.getBoundingClientRect(),
       screenToFloor: () => null,
       dispose() {
@@ -83,8 +104,23 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions = {
   const kit = createMaterialKit();
   let hold: Hold | null = null;
   let holdKey = '';
-  const actors: ActorLayer = createActorLayer(kit, opts.spawnDuration);
-  scene.add(actors.group);
+  const actors: ActorLayer = createActorLayer(kit, fxc, content.enemies.spawnDuration);
+  const fx: FxLayer = createFxLayer(kit, content);
+  scene.add(actors.group, fx.group);
+  // screen-edge effects sit right above the canvas, under any UI added later
+  overlay = createEdgeOverlay(canvas, fxc);
+
+  // ---- feel: the visual clock (hit-stop), shake, and eased screen-edge levels ----
+  const clock = new VisualClock();
+  const shake = new Shake(fxc.shake);
+  const carry = { heavy: false };
+  let lastNow = NaN;
+  let fuzz = 0;
+  let pull = 0;
+  let hurt = 0;
+  const basePos = new THREE.Vector3();
+  const camRight = new THREE.Vector3();
+  const camUp = new THREE.Vector3();
 
   const camera = createIsoCamera(new THREE.Vector3(8, 0, 6));
   let size = { w: 0, h: 0 };
@@ -115,20 +151,68 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions = {
     const target = new THREE.Vector3(s.arena.w / 2, 0, s.arena.d / 2);
     camera.position.copy(createIsoCamera(target).position);
     camera.lookAt(target);
+    basePos.copy(camera.position);
+    camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
     framed = false;
   };
 
   return {
-    render(s, alpha) {
+    render(s, alpha, events, ropts) {
       ensureHold(s);
       if (!framed && hold) {
         fitCamera(camera, size.w / size.h, boxCorners(hold.bounds));
         framed = true;
       }
-      hold?.update(s.time);
-      actors.update(s, alpha);
+      const now = performance.now();
+      const realDt = Number.isNaN(lastNow) ? 0 : (now - lastNow) / 1000;
+      lastNow = now;
+      const holdAt = ropts?.holdFxAt ?? Infinity;
+
+      // this frame's events: hit-stop, shake, flashes, new effects
+      const feel = feelFromEvents(events, carry, fxc);
+      if (feel.hitStop > 0) clock.hitStop(feel.hitStop);
+      shake.add(feel.trauma);
+      if (feel.hurt) hurt = 1;
+      actors.applyEvents(events);
+      fx.handle(events, s);
+
+      // the visual clock: stands still during a hit-stop (the rules never do)
+      const dt = clock.tick(realDt, holdAt);
+      const frozen = clock.frozen;
+      const held = clock.time >= holdAt;
+      const t = clock.time;
+
+      // screen shake: small, capped, and off entirely if the player says so
+      shake.update(held ? 0 : Math.min(realDt, 0.05));
+      const off = shake.offset(getSettings().shake);
+      camera.position.copy(basePos).addScaledVector(camRight, off.x).addScaledVector(camUp, off.y);
+
+      // ship pulling away: the cabin lights sag and flicker, the screen edge pulses
+      const pulling = s.link.pullAway > 0;
+      const ease = Math.min(1, dt * 5);
+      pull += ((pulling ? 1 : 0) - pull) * ease;
+      if (pull < 0.01 && !pulling) pull = 0;
+      hold?.update(s.time, pull * fxc.pullAway.flickerDepth * flickerDip(t));
+
+      actors.update(s, alpha, dt, frozen);
+      // event effects hold with the clock (dt = 0); telegraphs keep following the rules
+      fx.update(s, dt, actors.enemyPosition, actors.playerPosition());
       renderer.render(scene, camera);
+
+      // low link: edge fuzz and loss of colour. In the "fuzz" penalty mode this
+      // is the penalty itself (full strength); in the others, a lighter warning.
+      const fuzzTarget = Math.max(
+        controlModifiers(s, content).fuzz,
+        linkLowness(s.link, content.link.low.restoreAt) * fxc.linkFuzz.otherModesScale,
+      );
+      fuzz += (fuzzTarget - fuzz) * Math.min(1, dt / fxc.linkFuzz.easeSec);
+      if (Math.abs(fuzzTarget - fuzz) < 0.005) fuzz = fuzzTarget;
+      hurt = Math.max(0, hurt - dt / fxc.hitFlash.hurtDuration);
+      const beat = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * fxc.pullAway.pulseHz * t));
+      overlay?.update(fuzz, pull * fxc.pullAway.edgeOpacity * beat, hurt * 0.8, t);
     },
+    fxTime: () => clock.time,
     viewRect: () => canvas.getBoundingClientRect(),
     screenToFloor(clientX, clientY) {
       const r = canvas.getBoundingClientRect();
@@ -141,6 +225,8 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions = {
       ro.disconnect();
       window.removeEventListener('resize', resize);
       actors.dispose();
+      fx.dispose();
+      overlay?.dispose();
       hold?.dispose();
       kit.dispose();
       renderer.dispose();
