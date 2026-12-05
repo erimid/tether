@@ -149,3 +149,86 @@ test('low link: drift moves the player, phase step is denied once per press', as
   expect(t.log.filter((e) => e.type === 'phase')).toHaveLength(0);
   await page.screenshot({ path: 'screenshots/input-lowlink-1280x720.png' });
 });
+
+// ---- feel and readability (Task 8) ---------------------------------------------
+// The real encounter 4 (2 jammers, 2 rushers, 3 shooters), frozen at a moment
+// when both rushers and all three shooters are winding up. The check: can every
+// enemy kind and every incoming attack be told apart, without colour too?
+test('encounter 4 fight, every attack telegraphed', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?showcase=encounter4&freezeAt=3.45');
+  await page.waitForFunction(() => (window as unknown as { __tether: Tether & { state: { time: number } } }).__tether.state.time >= 3.44);
+  await page.waitForTimeout(300);
+  // "before" (same moment, before Task 8) is kept as fx-encounter4-before-1280x720.png
+  await page.screenshot({ path: 'screenshots/fx-encounter4-after-1280x720.png' });
+  // the readability check: the same frame with all colour removed
+  await page.evaluate(() => (document.documentElement.style.filter = 'grayscale(1)'));
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: 'screenshots/fx-encounter4-after-gray-1280x720.png' });
+  expect(errors).toEqual([]);
+});
+
+test('a hit: white flash, spark and hit-stop (visual only)', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?showcase&freezeOn=hit&fxHold=0.03');
+  await page.waitForTimeout(1200);
+  const c = await viewCentre(page);
+  await page.mouse.move(c.x - 160, c.y + 30);
+  // keep swinging toward the rusher until a hit lands
+  for (let i = 0; i < 40; i++) {
+    if ((await tether(page)).log.some((e) => e.type === 'hit')) break;
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForTimeout(140);
+  }
+  expect((await tether(page)).log.some((e) => e.type === 'hit')).toBe(true);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'screenshots/fx-hit-1280x720.png' });
+  expect(errors).toEqual([]);
+});
+
+test('low link in the fuzz penalty mode: edge static and loss of colour', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?showcase=lowlink&penalty=fuzz');
+  await page.waitForTimeout(2500);
+  await expect(page.locator('.fx-overlay > div').first()).toBeVisible();
+  await page.screenshot({ path: 'screenshots/fx-lowlink-fuzz-1280x720.png' });
+});
+
+test('ship pulling away: edge pulse and flickering cabin lights', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?showcase=pullaway');
+  await page.waitForTimeout(2500);
+  expect((await tether(page)).log.some((e) => e.type === 'pullAwayEnd')).toBe(false);
+  await page.screenshot({ path: 'screenshots/fx-pullaway-1280x720.png' });
+});
+
+test('screen shake can be turned off and the choice is remembered', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.addInitScript(() => localStorage.setItem('tether.settings', JSON.stringify({ shake: false })));
+  await page.goto('/?showcase');
+  await page.waitForTimeout(500);
+  const stored = await page.evaluate(() => (window as unknown as { __tether: { settings: { shake: boolean } } }).__tether.settings.shake);
+  expect(stored).toBe(false);
+});
+
+test('combo hit 3 leaves a bigger slash arc', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?showcase&freezeOn=swing&freezeSkip=2');
+  await page.waitForTimeout(300);
+  const c = await viewCentre(page);
+  // swing into open floor, away from the enemies
+  await page.mouse.move(c.x + 200, c.y + 60);
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForTimeout(170);
+  }
+  await page.waitForFunction(() => (window as unknown as { __tether: Tether }).__tether.log.filter((e) => e.type === 'swing').length === 3);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'screenshots/fx-slash-finisher-1280x720.png' });
+});

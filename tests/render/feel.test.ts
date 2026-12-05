@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest';
+import { feelFromEvents, flickerDip, linkLowness, rayLength, Shake, VisualClock } from '../../src/render/feel';
+import { loadContent } from '../../src/content/index';
+import { createState, step } from '../../src/rules/step';
+import { parseSettings, loadSettings, saveSettings, SETTINGS_KEY } from '../../src/settings';
+import type { GameEvent } from '../../src/rules/types';
+
+const c = loadContent();
+const fx = c.fx;
+
+describe('hit-stop (VisualClock)', () => {
+  it('stands still for the hit-stop, then passes on the rest of the frame', () => {
+    const clock = new VisualClock();
+    clock.hitStop(0.06);
+    expect(clock.tick(0.016)).toBe(0);
+    expect(clock.frozen).toBe(true);
+    expect(clock.tick(0.016)).toBe(0);
+    expect(clock.tick(0.016)).toBe(0);
+    // 0.048 served, 0.012 left: this frame runs for the other 0.004
+    expect(clock.tick(0.016)).toBeCloseTo(0.004, 6);
+    expect(clock.frozen).toBe(false);
+    expect(clock.tick(0.016)).toBeCloseTo(0.016, 6);
+  });
+
+  it("freezes don't add up: the longer one wins", () => {
+    const clock = new VisualClock();
+    clock.hitStop(0.06);
+    clock.hitStop(0.11);
+    clock.hitStop(0.06);
+    expect(clock.stop).toBeCloseTo(0.11, 6);
+  });
+
+  it('never runs past holdAt, and clamps a long frame', () => {
+    const clock = new VisualClock();
+    expect(clock.tick(5)).toBeCloseTo(0.05, 6);
+    expect(clock.tick(0.03, 0.06)).toBeCloseTo(0.01, 6);
+    expect(clock.tick(0.03, 0.06)).toBe(0);
+    expect(clock.time).toBeCloseTo(0.06, 6);
+  });
+
+  it('is visual only: the rules advance the same with or without a hit-stop running', () => {
+    const run = (withStop: boolean) => {
+      const s = createState(c);
+      const clock = new VisualClock();
+      const input = { move: { x: 1, z: 0 }, aim: { x: 9, z: 6 }, attack: false, dash: false, phase: false };
+      for (let i = 0; i < 30; i++) {
+        if (withStop) clock.hitStop(fx.hitStop.heavy);
+        step(s, input, 1 / 60, c);
+        clock.tick(1 / 60);
+      }
+      return s;
+    };
+    expect(run(true)).toEqual(run(false));
+  });
+});
+
+describe('feelFromEvents', () => {
+  const hit: GameEvent = { type: 'hit', targetId: 1, damage: 10, pos: { x: 0, z: 0 } };
+  it('normal hits stop for hitStop.hit, combo hit 3 for hitStop.heavy', () => {
+    const carry = { heavy: false };
+    expect(feelFromEvents([{ type: 'swing', step: 1 }, hit], carry, fx).hitStop).toBe(fx.hitStop.hit);
+    expect(feelFromEvents([{ type: 'swing', step: 3 }, hit, hit], carry, fx).hitStop).toBe(fx.hitStop.heavy);
+    expect(feelFromEvents([{ type: 'swing', step: 1 }], carry, fx).hitStop).toBe(0);
+  });
+  it('the shipped values are 60 ms and 110 ms', () => {
+    expect(fx.hitStop.hit).toBeCloseTo(0.06);
+    expect(fx.hitStop.heavy).toBeCloseTo(0.11);
+  });
+  it('kills and phase-step hits are heavy', () => {
+    const died: GameEvent = { type: 'enemyDied', id: 1, kind: 'rusher', pos: { x: 0, z: 0 } };
+    expect(feelFromEvents([{ type: 'swing', step: 1 }, hit, died], { heavy: false }, fx).hitStop).toBe(fx.hitStop.heavy);
+    expect(feelFromEvents([{ type: 'phase', from: { x: 0, z: 0 }, to: { x: 1, z: 0 } }, hit], { heavy: false }, fx).hitStop).toBe(fx.hitStop.heavy);
+  });
+  it('remembers the swing across frames, and several hits do not add up', () => {
+    const carry = { heavy: false };
+    feelFromEvents([{ type: 'swing', step: 3 }], carry, fx);
+    const f = feelFromEvents([hit, hit, hit], carry, fx);
+    expect(f.hitStop).toBe(fx.hitStop.heavy);
+    expect(f.trauma).toBe(fx.shake.heavy);
+  });
+  it('being hurt shakes but does not stop', () => {
+    const f = feelFromEvents([{ type: 'playerHurt', damage: 5 }], { heavy: false }, fx);
+    expect(f).toEqual({ hitStop: 0, trauma: fx.shake.hurt, hurt: true });
+  });
+});
+
+describe('screen shake', () => {
+  it('never moves the view further than maxOffset, however much is piled on', () => {
+    const shake = new Shake(fx.shake);
+    for (let i = 0; i < 50; i++) shake.add(1);
+    expect(shake.trauma).toBe(1);
+    let max = 0;
+    for (let i = 0; i < 2000; i++) {
+      shake.add(1);
+      shake.update(0.0007);
+      const o = shake.offset();
+      max = Math.max(max, Math.hypot(o.x, o.y));
+    }
+    expect(max).toBeGreaterThan(fx.shake.maxOffset * 0.3);
+    expect(max).toBeLessThanOrEqual(fx.shake.maxOffset + 1e-9);
+  });
+  it('is small: at most 1% of the 16-unit arena', () => {
+    expect(fx.shake.maxOffset).toBeLessThanOrEqual(0.16);
+  });
+  it('fades out and stops', () => {
+    const shake = new Shake(fx.shake);
+    shake.add(0.5);
+    shake.update(1);
+    expect(shake.trauma).toBe(0);
+    expect(shake.offset()).toEqual({ x: 0, y: 0 });
+  });
+  it('off means no movement at all', () => {
+    const shake = new Shake(fx.shake);
+    shake.add(1);
+    shake.update(0.01);
+    expect(shake.offset(false)).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('settings (tether.settings)', () => {
+  it('defaults to shake on for missing, garbled or wrong-typed data', () => {
+    for (const text of [null, undefined, '', 'not json', '[]', '{"shake":"no"}', 'null', '42']) {
+      expect(parseSettings(text)).toEqual({ shake: true });
+    }
+  });
+  it('reads a stored choice and round-trips through a store', () => {
+    expect(parseSettings('{"shake":false}')).toEqual({ shake: false });
+    const data = new Map<string, string>();
+    const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    saveSettings({ shake: false }, store);
+    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ shake: false });
+    expect(loadSettings(store)).toEqual({ shake: false });
+  });
+  it('survives a store that throws or is missing', () => {
+    const broken = {
+      getItem: (): string => {
+        throw new Error('blocked');
+      },
+      setItem: (): void => {
+        throw new Error('full');
+      },
+    };
+    expect(loadSettings(broken)).toEqual({ shake: true });
+    expect(() => saveSettings({ shake: false }, broken)).not.toThrow();
+    expect(loadSettings(null)).toEqual({ shake: true });
+  });
+});
+
+describe('telegraph and edge helpers', () => {
+  const arena = { w: 16, d: 12, pillars: [{ pos: { x: 5, z: 4 }, r: 0.8 }] };
+  it('rayLength stops at the wall', () => {
+    expect(rayLength({ x: 2, z: 6 }, { x: 1, z: 0 }, arena)).toBeCloseTo(14);
+    expect(rayLength({ x: 2, z: 6 }, { x: 0, z: -1 }, arena)).toBeCloseTo(6);
+  });
+  it('rayLength stops at a pillar in the way', () => {
+    expect(rayLength({ x: 1, z: 4 }, { x: 1, z: 0 }, arena)).toBeCloseTo(3.2);
+  });
+  it('linkLowness is 0 unless low, and grows as the link empties', () => {
+    expect(linkLowness({ value: 10, low: false }, 35)).toBe(0);
+    expect(linkLowness({ value: 35, low: true }, 35)).toBe(0);
+    expect(linkLowness({ value: 17.5, low: true }, 35)).toBeCloseTo(0.5);
+    expect(linkLowness({ value: 0, low: true }, 35)).toBe(1);
+  });
+  it('flickerDip stays within 0..1', () => {
+    for (let t = 0; t < 30; t += 0.013) {
+      const d = flickerDip(t);
+      expect(d).toBeGreaterThanOrEqual(0);
+      expect(d).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe('fx.json', () => {
+  it('names the file and field when a value is missing or wrong', () => {
+    const raw = JSON.parse(JSON.stringify(fx));
+    delete raw.hitStop.heavy;
+    expect(() => loadContent({ fx: raw })).toThrow(/fx\.json.*hitStop\.heavy/);
+    const raw2 = JSON.parse(JSON.stringify(fx));
+    raw2.enemyHues.jammer = 'teal';
+    expect(() => loadContent({ fx: raw2 })).toThrow(/fx\.json.*enemyHues\.jammer/);
+    const raw3 = JSON.parse(JSON.stringify(fx));
+    raw3.shake.hurt = 3;
+    expect(() => loadContent({ fx: raw3 })).toThrow(/fx\.json.*shake\.hurt/);
+  });
+  it('gives each enemy kind its own hue', () => {
+    expect(new Set(Object.values(fx.enemyHues)).size).toBe(4);
+  });
+});

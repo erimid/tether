@@ -56,6 +56,8 @@ export interface MaterialKit {
   blob: THREE.MeshBasicMaterial;
   /** White radial falloff texture for halos and soft glows. */
   glowTex: THREE.Texture;
+  /** The three-step toon ramp, for materials a view owns and disposes itself. */
+  gradientMap: THREE.Texture;
   dispose(): void;
 }
 
@@ -97,6 +99,7 @@ export function createMaterialKit(): MaterialKit {
     outline,
     blob,
     glowTex,
+    gradientMap,
     dispose() {
       for (const m of toons.values()) m.dispose();
       for (const m of glows.values()) m.dispose();
@@ -167,6 +170,30 @@ export function rimMaterial(color: THREE.ColorRepresentation, strength: number, 
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
+  });
+}
+
+/**
+ * See-through silhouette: drawn only where something well in front hides the
+ * mesh (a pillar, a crate). The shell is tested `pull` units nearer the camera
+ * than it really is, so the actor's own parts in front of it don't count as
+ * cover. The camera is orthographic, so that is a plain shift in depth.
+ */
+export function xrayMaterial(color: THREE.ColorRepresentation, opacity: number, pull: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: opacity }, uPull: { value: pull } },
+    vertexShader: /* glsl */ `
+      uniform float uPull;
+      void main() {
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position.z += projectionMatrix[2][2] * uPull;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor; uniform float uOpacity;
+      void main() { gl_FragColor = vec4(uColor, uOpacity); }`,
+    transparent: true,
+    depthWrite: false,
+    depthFunc: THREE.GreaterDepth,
   });
 }
 
