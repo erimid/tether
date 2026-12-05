@@ -1,0 +1,90 @@
+// Shared rule types. Rules (src/rules/**) are pure TypeScript: they never
+// import three, src/render, src/ui or src/audio.
+export type { Content } from '../content/index';
+
+/** A point or direction on the arena floor (x across, z down the screen). */
+export type Vec2 = { x: number; z: number };
+
+/** One fixed step's input. `aim` is a world point; buttons are "pressed this frame". */
+export interface InputFrame {
+  move: Vec2;
+  aim: Vec2;
+  attack: boolean;
+  dash: boolean;
+  phase: boolean;
+}
+
+export interface Player {
+  pos: Vec2;
+  facing: Vec2;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  /** active: seconds of dash left; cooldown: seconds until the next dash; dir: unit direction */
+  dash: { active: number; cooldown: number; dir: Vec2 };
+  /** seconds of invulnerability left */
+  invuln: number;
+  combo: { step: 0 | 1 | 2 | 3; window: number; cooldown: number };
+}
+
+export type EnemyKind = 'rusher' | 'shooter' | 'jammer' | 'elite';
+
+export interface Enemy {
+  id: number;
+  kind: EnemyKind;
+  pos: Vec2;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  state: 'spawning' | 'chase' | 'windup' | 'attack' | 'recover' | 'dead';
+  t: number;
+  aimDir: Vec2;
+}
+
+export interface Projectile {
+  id: number;
+  pos: Vec2;
+  vel: Vec2;
+  damage: number;
+  life: number;
+}
+
+export type PenaltyMode = 'drift' | 'lockSpecials' | 'fuzz';
+
+export interface LinkState {
+  value: number;
+  max: number;
+  pullAway: number;
+  low: boolean;
+}
+
+export interface GameState {
+  time: number;
+  player: Player;
+  enemies: Enemy[];
+  projectiles: Projectile[];
+  link: LinkState;
+  encounter: { index: number; status: 'intro' | 'fighting' | 'cleared' | 'victory' | 'defeat'; t: number };
+  arena: { w: number; d: number; pillars: { pos: Vec2; r: number }[] };
+  nextId: number;
+  settings: { penalty: PenaltyMode; godMode: boolean };
+}
+
+export type GameEvent =
+  | { type: 'swing'; step: 1 | 2 | 3 }
+  | { type: 'hit'; targetId: number; damage: number; pos: Vec2 }
+  | { type: 'playerHurt'; damage: number }
+  | { type: 'enemyDied'; id: number; kind: EnemyKind; pos: Vec2 }
+  | { type: 'telegraph'; id: number; kind: EnemyKind; duration: number }
+  | { type: 'dash' }
+  | { type: 'phase'; from: Vec2; to: Vec2 }
+  | { type: 'phaseDenied' }
+  | { type: 'linkLow' }
+  | { type: 'linkRestored' }
+  | { type: 'pullAwayStart' }
+  | { type: 'pullAwayEnd' }
+  | { type: 'encounterStart'; index: number }
+  | { type: 'encounterCleared'; index: number }
+  | { type: 'victory' }
+  | { type: 'defeat' }
+  | { type: 'shot'; id: number };
