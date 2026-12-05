@@ -7,6 +7,11 @@ const PORT = 4173;
 // Chromium and leaves this unset.
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined;
 
+// CI runners have no GPU. These flags make headless Chromium give the page a
+// software (SwiftShader) WebGL context instead of none, so the smoke test can
+// check that the game really renders. Shared with playwright.shots.config.ts.
+export const WEBGL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+
 export default defineConfig({
   testDir: './tests/smoke',
   fullyParallel: false,
@@ -20,7 +25,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'], launchOptions: { executablePath } },
+      use: { ...devices['Desktop Chrome'], launchOptions: { executablePath, args: WEBGL_ARGS } },
     },
   ],
   webServer: {

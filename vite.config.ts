@@ -12,7 +12,9 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_COMMIT__: JSON.stringify(commit),
   },
+  // three.js alone is ~600 kB minified; one bundle is fine for this game.
+  build: { chunkSizeWarningLimit: 1024 },
   test: {
-    include: ['tests/rules/**/*.test.ts'],
+    include: ['tests/rules/**/*.test.ts', 'tests/render/**/*.test.ts'],
   },
 });
