@@ -59,6 +59,7 @@ Depth is shown as a smooth meter but rewards come in **three tiers**, so changes
 ### 4.3 The relic guards you (Tier 3)
 - **Guard (block):** when an attack is about to hit the replica that the player didn't avoid — a melee lunge, a shooter bolt — the relic may block it. The hit is cancelled with a violet flash shaped like a shield shard between the attacker and the replica. Priority: attacks from outside the player's facing (behind, off-screen) first.
 - **Counter-strike:** when an enemy hits you, or comes within close range, the relic may lash out at it: a short violet strike from the replica's body that deals moderate damage.
+- **How often** [Eric]: Tier 3 is a **regular peak**. A player fighting well reaches it in most waves and spends roughly a fifth of a fight there. The balance pass tunes gains and losses to this target (the sim bot measures time per tier).
 - **Not every time:** each action has a short cooldown, so it reads as a presence that steps in, not invulnerability. The deeper within Tier 3, the shorter the cooldowns.
 - **Always readable** [Eric]: its own violet colour (the relic accent, `#a77bff`), a distinct sound that's never used by the player's moves, and a small "relic" marker over the event. **Ash comments** over comms the first few times ("…that wasn't you, was it?"), using the existing comms system, once per session per line. Lines say what happened, never what the relic is.
 - **Never takes control:** the player's input is never overridden, delayed or redirected.
