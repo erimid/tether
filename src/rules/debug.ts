@@ -26,6 +26,8 @@ export function debugKillAll(s: GameState): GameEvent[] {
     events.push({ type: 'enemyDied', id: e.id, kind: e.kind, pos: { ...e.pos } });
   }
   s.projectiles = [];
+  // skip the reinforcements still to come, so the encounter clears on the next step
+  s.encounter.reinforced = Number.MAX_SAFE_INTEGER;
   return events;
 }
 

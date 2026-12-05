@@ -74,7 +74,8 @@ export interface GameState {
   enemies: Enemy[];
   projectiles: Projectile[];
   link: LinkState;
-  encounter: { index: number; status: 'intro' | 'fighting' | 'cleared' | 'victory' | 'defeat'; t: number };
+  /** `reinforced`: reinforcement groups already sent in the current encounter (absent = none yet). */
+  encounter: { index: number; status: 'intro' | 'fighting' | 'cleared' | 'victory' | 'defeat'; t: number; reinforced?: number };
   arena: { w: number; d: number; pillars: { pos: Vec2; r: number }[] };
   nextId: number;
   settings: { penalty: PenaltyMode; godMode: boolean };

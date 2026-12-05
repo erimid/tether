@@ -1,5 +1,5 @@
 // The fixed encounter sequence, victory and defeat, and restarting a run.
-import type { Content, GameEvent, GameState, Vec2 } from './types';
+import type { Content, EnemyKind, GameEvent, GameState, Vec2 } from './types';
 import { createState } from './state';
 import { spawnEnemy } from './enemies';
 
@@ -19,8 +19,10 @@ export function pickSpawnPoints(s: GameState, n: number, c: Content): Vec2[] {
     .map(({ pt }) => ({ ...pt }));
 }
 
-function spawnEncounter(s: GameState, index: number, c: Content): void {
-  const kinds = c.encounters.list[index].enemies.flatMap((g) => Array(g.count).fill(g.kind));
+type Group = { kind: EnemyKind; count: number }[];
+
+function spawnGroup(s: GameState, group: Group, c: Content): void {
+  const kinds = group.flatMap((g) => Array<EnemyKind>(g.count).fill(g.kind));
   const points = pickSpawnPoints(s, kinds.length, c);
   kinds.forEach((kind, i) => spawnEnemy(s, kind, points[i], c));
 }
@@ -34,9 +36,14 @@ function spawnEncounter(s: GameState, index: number, c: Content): void {
  *   spawn points furthest from the player, the first listed kind getting the
  *   furthest), the status becomes 'fighting' and `encounterStart` is emitted.
  *   So `encounterStart` marks the moment the enemies appear, not the intro start.
- * - 'fighting': when no live enemy is left, `encounterCleared` is emitted and
- *   leftover projectiles are removed. After the last encounter the status
- *   becomes 'victory' (`victory`); otherwise the next encounter's intro starts.
+ * - 'fighting': while the encounter still has `reinforcements` to send, the next
+ *   group spawns (same spawn rule, no event) as soon as no more than
+ *   `reinforceWhenLeft` enemies are alive, so the fight never empties out
+ *   between groups. When every group has been sent and no live enemy is left,
+ *   `encounterCleared` is emitted, leftover projectiles are removed and the
+ *   player regains `healOnClear` HP (never above the maximum). After the last
+ *   encounter the status becomes 'victory' (`victory`); otherwise the next
+ *   encounter's intro starts.
  * - The player at 0 HP gives 'defeat' (`defeat`), unless `settings.godMode`.
  * - 'victory' and 'defeat' are final until restart(); step() stops running the
  *   fight then, and this function does nothing.
@@ -57,17 +64,28 @@ export function updateEncounters(s: GameState, dt: number, c: Content): GameEven
     case 'intro':
     case 'cleared':
       if (enc.t >= c.encounters.introDuration - EPS) {
-        spawnEncounter(s, enc.index, c);
+        spawnGroup(s, c.encounters.list[enc.index].enemies, c);
+        delete enc.reinforced;
         enc.status = 'fighting';
         enc.t = 0;
         events.push({ type: 'encounterStart', index: enc.index });
       }
       break;
-    case 'fighting':
-      if (s.enemies.every((e) => e.state === 'dead')) {
+    case 'fighting': {
+      const left = s.enemies.filter((e) => e.state !== 'dead').length;
+      const more = c.encounters.list[enc.index].reinforcements ?? [];
+      const sent = enc.reinforced ?? 0;
+      if (sent < more.length) {
+        if (left <= c.encounters.reinforceWhenLeft) {
+          spawnGroup(s, more[sent].enemies, c);
+          enc.reinforced = sent + 1;
+        }
+      } else if (left === 0) {
         events.push({ type: 'encounterCleared', index: enc.index });
         s.enemies = [];
         s.projectiles = [];
+        s.player.hp = Math.min(s.player.maxHp, s.player.hp + c.encounters.healOnClear);
+        delete enc.reinforced;
         enc.t = 0;
         if (enc.index + 1 >= c.encounters.list.length) {
           enc.status = 'victory';
@@ -78,6 +96,7 @@ export function updateEncounters(s: GameState, dt: number, c: Content): GameEven
         }
       }
       break;
+    }
   }
   return events;
 }

@@ -10,10 +10,10 @@
   },
   "phaseStep": {
     "distance": 5,
-    "cost": 35,
-    "damage": 25,
+    "cost": 40,
+    "damage": 30,
     "pathRadius": 0.8,
     "invuln": 0.25,
-    "cooldown": 1
+    "cooldown": 2
   }
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { loadContent } from '../../src/content/index';
 import { createState, step } from '../../src/rules/step';
-import { updateEnemies, updateProjectiles, spawnEnemy } from '../../src/rules/enemies';
+import { updateEnemies, updateProjectiles, spawnEnemy, steerAroundPillars } from '../../src/rules/enemies';
 import { updateWeapons } from '../../src/rules/weapons';
 import type { Enemy, EnemyKind, GameEvent, GameState, InputFrame, Vec2 } from '../../src/rules/types';
 
@@ -52,13 +52,15 @@ describe('enemies content', () => {
     const k = content.enemies.kinds;
     expect(content.enemies.spawnDuration).toBe(0.8);
     expect(k.rusher).toMatchObject({ hp: 30, speed: 4.5, knockbackTaken: 1 });
-    expect(k.rusher.lunge).toMatchObject({ triggerRange: 2.2, windup: 0.45, distance: 3, damage: 12, recover: 0.6 });
+    expect(k.rusher.lunge).toMatchObject({ triggerRange: 2.2, windup: 0.5, distance: 3, damage: 8, recover: 0.6 });
     expect(k.shooter).toMatchObject({ hp: 25, speed: 3, keepAway: { min: 5, max: 7 } });
-    expect(k.shooter.bolt).toMatchObject({ windup: 0.6, speed: 9, damage: 8, cooldown: 1.6 });
-    expect(k.jammer).toMatchObject({ hp: 40, speed: 2, keepAway: { min: 4, max: 6 }, jam: { radius: 4, perSec: 15 } });
+    expect(k.shooter.bolt).toMatchObject({ windup: 0.6, speed: 9, damage: 5, cooldown: 2.2 });
+    expect(k.jammer).toMatchObject({ hp: 30, speed: 2, keepAway: { min: 4, max: 6 }, jam: { radius: 6.5, perSec: 14 } });
+    // the jammer reaches further than it stands off, so it jams unless the player backs right away or kills it
+    expect(k.jammer.jam!.radius).toBeGreaterThan(k.jammer.keepAway!.max);
     expect(k.jammer.lunge).toBeUndefined();
     expect(k.jammer.bolt).toBeUndefined();
-    expect(k.elite).toMatchObject({ hp: 160, speed: 3.5, knockbackTaken: 0.3, jam: { radius: 3, perSec: 10 } });
+    expect(k.elite).toMatchObject({ hp: 300, speed: 3.5, knockbackTaken: 0.3, jam: { radius: 3.5, perSec: 13 } });
     expect(k.elite.lunge).toMatchObject({ windup: 0.6, damage: 20 });
   });
 
@@ -85,7 +87,7 @@ describe('spawning', () => {
     const s = fightState();
     const id = s.nextId;
     const e = spawnEnemy(s, 'elite', { x: 2, z: 2 }, content);
-    expect(e).toMatchObject({ id, kind: 'elite', hp: 160, maxHp: 160, state: 'spawning' });
+    expect(e).toMatchObject({ id, kind: 'elite', hp: 300, maxHp: 300, state: 'spawning' });
     expect(e.t).toBeCloseTo(0.8);
     expect(s.nextId).toBe(id + 1);
     expect(s.enemies).toContain(e);
@@ -124,10 +126,10 @@ describe('rusher', () => {
     const hurt = ofType(ev, 'playerHurt');
     expect(hurt.length).toBeGreaterThan(0);
     expect(tele.length).toBeGreaterThan(0);
-    expect(tele[0].e).toEqual({ type: 'telegraph', id: r.id, kind: 'rusher', duration: 0.45 });
+    expect(tele[0].e).toEqual({ type: 'telegraph', id: r.id, kind: 'rusher', duration: 0.5 });
     expect(tele[0].t).toBeLessThan(hurt[0].t);
-    expect(hurt[0].t - tele[0].t).toBeGreaterThanOrEqual(0.45 - EPS);
-    expect(hurt[0].e.damage).toBe(12);
+    expect(hurt[0].t - tele[0].t).toBeGreaterThanOrEqual(0.5 - EPS);
+    expect(hurt[0].e.damage).toBe(8);
   });
 
   it('winds up only within 2.2u and stands still during the windup', () => {
@@ -210,7 +212,7 @@ describe('shooter', () => {
     }
   });
 
-  it('telegraphs 0.6s, fires a 9u/s bolt for 8 damage, then waits 1.6s', () => {
+  it('telegraphs 0.6s, fires a 9u/s bolt for 5 damage, then waits 2.2s', () => {
     const s = fightState({ x: 8, z: 6 });
     const sh = add(s, 'shooter', { x: 14, z: 6 });
     const ev = run(s, 4);
@@ -219,9 +221,9 @@ describe('shooter', () => {
     expect(tele[0].e).toEqual({ type: 'telegraph', id: sh.id, kind: 'shooter', duration: 0.6 });
     expect(shots[0].e.id).toBe(sh.id);
     expect(shots[0].t - tele[0].t).toBeCloseTo(0.6, 1);
-    expect(shots[1].t - shots[0].t).toBeGreaterThanOrEqual(1.6 + 0.6 - EPS);
+    expect(shots[1].t - shots[0].t).toBeGreaterThanOrEqual(2.2 + 0.6 - EPS);
     const hurt = ofType(ev, 'playerHurt');
-    expect(hurt[0].e.damage).toBe(8);
+    expect(hurt[0].e.damage).toBe(5);
     expect(hurt[0].t).toBeGreaterThan(shots[0].t);
   });
 
@@ -235,7 +237,7 @@ describe('shooter', () => {
     expect(bolt).not.toBeNull();
     expect(Math.hypot(bolt!.x, bolt!.z)).toBeCloseTo(9);
     expect(bolt!.x).toBeLessThan(0); // toward the player
-    expect(s.player.hp).toBe(100 - 8 * ofType(ev, 'playerHurt').length);
+    expect(s.player.hp).toBe(100 - 5 * ofType(ev, 'playerHurt').length);
     expect(sh.state).not.toBe('dead');
   });
 
@@ -266,14 +268,14 @@ describe('shooter', () => {
 });
 
 describe('jammer and elite', () => {
-  it('jammer drains link only inside radius 4', () => {
+  it('jammer drains link only inside radius 6.5', () => {
     const s = fightState({ x: 8, z: 6 });
-    const j = add(s, 'jammer', { x: 8 + 3.9, z: 6 });
+    const j = add(s, 'jammer', { x: 8 + 6.4, z: 6 });
     updateEnemies(s, DT, content);
-    expect(s.link.value).toBeCloseTo(100 - 15 * DT);
+    expect(s.link.value).toBeCloseTo(100 - 14 * DT);
 
     const s2 = fightState({ x: 8, z: 6 });
-    add(s2, 'jammer', { x: 8 + 4.2, z: 6 });
+    add(s2, 'jammer', { x: 8 + 6.7, z: 6 });
     updateEnemies(s2, DT, content);
     expect(s2.link.value).toBe(100);
     expect(j.state).toBe('chase');
@@ -289,14 +291,14 @@ describe('jammer and elite', () => {
     expect(dist(j.pos, s.player.pos)).toBeLessThanOrEqual(6 + 0.05);
   });
 
-  it('elite jams within radius 3 at 10/s and lunges after a 0.6s telegraph for 20', () => {
+  it('elite jams within radius 3.5 at 13/s and lunges after a 0.6s telegraph for 20', () => {
     const s = fightState({ x: 8, z: 6 });
     const el = add(s, 'elite', { x: 10.5, z: 6 });
     updateEnemies(s, DT, content);
-    expect(s.link.value).toBeCloseTo(100 - 10 * DT);
+    expect(s.link.value).toBeCloseTo(100 - 13 * DT);
 
     const s2 = fightState({ x: 8, z: 6 });
-    const el2 = add(s2, 'elite', { x: 8 + 3.3, z: 6 });
+    const el2 = add(s2, 'elite', { x: 8 + 3.8, z: 6 });
     el2.state = 'recover';
     el2.t = 10; // keep it still
     updateEnemies(s2, DT, content);
@@ -316,6 +318,71 @@ describe('jammer and elite', () => {
     el.hp = el.maxHp = 1000;
     for (let i = 0; i < 17; i++) updateWeapons(s, input({ x: 30, z: 6 }, { attack: true }), DT, content);
     expect(el.pos.x).toBeCloseTo(9.4 + 1.5 * 0.3);
+  });
+});
+
+describe('walking around pillars', () => {
+  const pillar = { pos: { x: 8, z: 6 }, r: 0.8 };
+
+  it('steerAroundPillars leaves a clear line alone and turns a blocked one into a tangent past the pillar', () => {
+    const s = fightState({ x: 12, z: 6 });
+    s.arena.pillars = [pillar];
+    const east = { x: 1, z: 0 };
+    // clear: well to the side, behind us, or beyond the target
+    expect(steerAroundPillars(s, { x: 4, z: 9 }, east, 8, 0.4)).toEqual(east);
+    expect(steerAroundPillars(s, { x: 10, z: 6 }, east, 2, 0.4)).toEqual(east);
+    expect(steerAroundPillars(s, { x: 2, z: 6 }, east, 2, 0.4)).toEqual(east);
+    // blocked, slightly above the centre line (smaller z): pass on that side
+    const d = steerAroundPillars(s, { x: 4, z: 5.8 }, east, 8, 0.4);
+    expect(Math.hypot(d.x, d.z)).toBeCloseTo(1);
+    expect(d.x).toBeGreaterThan(0);
+    expect(d.z).toBeLessThan(0);
+    // the new line clears the pillar by at least the walker's radius
+    const m = { x: pillar.pos.x - 4, z: pillar.pos.z - 5.8 };
+    expect(Math.abs(d.x * m.z - d.z * m.x)).toBeGreaterThanOrEqual(0.8 + 0.4 - EPS);
+    // and the mirror case passes on the other side
+    expect(steerAroundPillars(s, { x: 4, z: 6.2 }, east, 8, 0.4).z).toBeGreaterThan(0);
+  });
+
+  it('a rusher exactly behind a pillar walks around it and reaches the player', () => {
+    const s = fightState({ x: 12, z: 6 });
+    s.arena.pillars = [pillar];
+    s.player.invuln = 100;
+    const r = add(s, 'rusher', { x: 3, z: 6 }); // dead in line: pillar centre between it and the player
+    const ev = run(s, 4, (st) => {
+      st.player.invuln = 100;
+      expect(dist(r.pos, pillar.pos)).toBeGreaterThanOrEqual(pillar.r + r.radius - EPS);
+    });
+    expect(ofType(ev, 'telegraph').length).toBeGreaterThan(0);
+    expect(r.pos.x).toBeGreaterThan(pillar.pos.x);
+  });
+
+  it('a shooter beyond its range behind a pillar comes around into range; a retreating jammer backs around one', () => {
+    const s = fightState({ x: 14, z: 6 });
+    s.arena.pillars = [pillar];
+    const sh = add(s, 'shooter', { x: 2, z: 6 });
+    run(s, 4, (st) => {
+      st.player.invuln = 100;
+    });
+    expect(dist(sh.pos, s.player.pos)).toBeLessThanOrEqual(7 + 0.1);
+
+    const s2 = fightState({ x: 4.6, z: 6 });
+    s2.arena.pillars = [pillar];
+    const j = add(s2, 'jammer', { x: 6.5, z: 6 }); // wants 4u of distance; the pillar is right behind it
+    run(s2, 4);
+    expect(dist(j.pos, s2.player.pos)).toBeGreaterThanOrEqual(4 - 0.05);
+  });
+
+  it('a lunge is still stopped by a pillar (pillars stay good cover)', () => {
+    const s = fightState({ x: 10, z: 6 });
+    s.arena.pillars = [pillar];
+    const r = add(s, 'rusher', { x: 6.6, z: 6 });
+    r.state = 'windup';
+    r.t = DT;
+    r.aimDir = { x: 1, z: 0 };
+    const ev = run(s, 1);
+    expect(ofType(ev, 'playerHurt')).toHaveLength(0);
+    expect(r.pos.x).toBeLessThan(pillar.pos.x);
   });
 });
 
