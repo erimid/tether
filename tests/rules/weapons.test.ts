@@ -64,7 +64,7 @@ describe('weapons content', () => {
         recovery: 0.35,
         finisherKnockback: 1.5,
       },
-      phaseStep: { distance: 5, cost: 35, damage: 25, pathRadius: 0.8, invuln: 0.25, cooldown: 1 },
+      phaseStep: { distance: 5, cost: 40, damage: 30, pathRadius: 0.8, invuln: 0.25, cooldown: 2 },
     });
   });
 
@@ -270,10 +270,10 @@ describe('phase step', () => {
     const ev = run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
     expect(s.player.pos.x).toBeCloseTo(8);
     expect(s.player.pos.z).toBeCloseTo(6);
-    expect(s.link.value).toBe(65);
+    expect(s.link.value).toBe(60);
     expect(ev.map(({ e }) => e)).toContainEqual({ type: 'phase', from: { x: 3, z: 6 }, to: { x: 8, z: 6 } });
-    expect(onPath.hp).toBe(975);
-    expect(nearPath.hp).toBe(975);
+    expect(onPath.hp).toBe(970);
+    expect(nearPath.hp).toBe(970);
     for (const e of [offPath, pastEnd, behind]) expect(e.hp).toBe(1000);
     expect(hits(ev)).toHaveLength(2);
     expect(s.player.invuln).toBeCloseTo(0.25);
@@ -293,12 +293,12 @@ describe('phase step', () => {
     expect(s.player.pos.z).toBeCloseTo(8);
   });
 
-  it('phase step denied below 35 link (event phaseDenied, link unchanged)', () => {
+  it('phase step denied below 40 link (event phaseDenied, link unchanged)', () => {
     const s = clearState({ x: 3, z: 6 });
-    s.link.value = 34.9;
+    s.link.value = 39.9;
     const ev = run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
     expect(ev.map(({ e }) => e)).toEqual([{ type: 'phaseDenied' }]);
-    expect(s.link.value).toBe(34.9);
+    expect(s.link.value).toBe(39.9);
     expect(s.player.pos).toEqual({ x: 3, z: 6 });
   });
 
@@ -311,9 +311,9 @@ describe('phase step', () => {
     expect(s.link.value).toBe(10);
   });
 
-  it('phase step works with exactly 35 link and leaves 0', () => {
+  it('phase step works with exactly 40 link and leaves 0', () => {
     const s = clearState({ x: 3, z: 6 });
-    s.link.value = 35;
+    s.link.value = 40;
     run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
     expect(s.link.value).toBe(0);
     expect(s.player.pos.x).toBeCloseTo(8);
@@ -332,18 +332,18 @@ describe('phase step', () => {
     }
   });
 
-  it('1s cooldown: pressing again too soon does nothing, silently', () => {
+  it('2s cooldown: pressing again too soon does nothing, silently', () => {
     const s = clearState({ x: 2, z: 6 });
     run(s, 1, () => input({ x: 30, z: 6 }, { phase: true }));
     expect(s.player.pos.x).toBeCloseTo(7);
-    const soon = run(s, 58, () => input({ x: 30, z: 6 }, { phase: true }));
+    const soon = run(s, 118, () => input({ x: 30, z: 6 }, { phase: true }));
     expect(soon).toEqual([]);
     expect(s.player.pos.x).toBeCloseTo(7);
-    expect(s.link.value).toBe(65);
+    expect(s.link.value).toBe(60);
     const later = run(s, 2, () => input({ x: 30, z: 6 }, { phase: true }));
     expect(later.filter(({ e }) => e.type === 'phase')).toHaveLength(1);
     expect(s.player.pos.x).toBeCloseTo(12);
-    expect(s.link.value).toBe(30);
+    expect(s.link.value).toBe(20);
   });
 
   it('phase step into a wall stops at the arena edge', () => {

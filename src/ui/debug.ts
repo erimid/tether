@@ -145,7 +145,11 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
   const jumpSel = el('select', 'debug__input');
   jumpSel.setAttribute('aria-label', 'Encounter to jump to');
   c.encounters.list.forEach((enc, i) => {
-    const o = el('option', '', `${i + 1}: ${enc.enemies.map((g) => `${g.count} ${g.kind}`).join(', ')}`);
+    // an encounter is several groups: say how many, and the total, before the opening group
+    const all = [enc.enemies, ...(enc.reinforcements ?? []).map((r) => r.enemies)];
+    const total = all.flat().reduce((n, g) => n + g.count, 0);
+    const opening = enc.enemies.map((g) => `${g.count} ${g.kind}`).join(', ');
+    const o = el('option', '', `${i + 1}: ${all.length} group${all.length === 1 ? '' : 's'}, ${total} enemies (opens with ${opening})`);
     o.value = String(i);
     jumpSel.append(o);
   });
@@ -332,6 +336,24 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
     copyField,
   );
 
+  // After a mouse change, checkboxes, sliders, selects and section headers give
+  // the keyboard straight back to the game (WASD must work at once). Text and
+  // number fields keep it while typing, and keyboard users keep their place.
+  let byMouse = false;
+  root.addEventListener('pointerdown', () => (byMouse = true), { capture: true });
+  root.addEventListener('keydown', () => (byMouse = false), { capture: true });
+  const handBack = (e: Event): void => {
+    if (!byMouse) return;
+    const t = e.target as HTMLElement;
+    const toggle = (t instanceof HTMLInputElement && t.type === 'checkbox') || t.tagName === 'SUMMARY';
+    // sliders and selects only on `change` (the release, or a choice made): a
+    // blur on the opening click would shut a select's list
+    const settled = e.type === 'change' && (t instanceof HTMLSelectElement || (t instanceof HTMLInputElement && t.type === 'range'));
+    if (toggle || settled) t.blur();
+  };
+  root.addEventListener('change', handBack);
+  root.addEventListener('click', handBack);
+
   // keys typed in the panel stay in the panel (shortcuts with Ctrl/Cmd still work);
   // Esc or Enter hands the keyboard back to the game
   root.addEventListener('keydown', (e) => {
@@ -394,7 +416,9 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
         fpsText.textContent = `${avg.toFixed(1)} ms · max ${worst.toFixed(0)} · ${Math.round(1000 / avg)} fps`;
       }
       const alive = s.enemies.filter((e) => e.state !== 'dead').length;
-      const st = `Wave ${s.encounter.index + 1}/${c.encounters.list.length} · ${s.encounter.status} · Enemies: ${alive}`;
+      const more = c.encounters.list[Math.min(s.encounter.index, c.encounters.list.length - 1)].reinforcements?.length ?? 0;
+      const sent = s.encounter.status === 'fighting' ? 1 + Math.min(more, s.encounter.reinforced ?? 0) : 0;
+      const st = `Wave ${s.encounter.index + 1}/${c.encounters.list.length} · group ${sent}/${more + 1} · ${s.encounter.status} · Enemies: ${alive}`;
       if (st !== lastOf.status) status.textContent = lastOf.status = st;
       god.checked = s.settings.godMode;
       if (document.activeElement !== penalty) penalty.value = s.settings.penalty;

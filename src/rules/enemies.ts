@@ -59,6 +59,9 @@ export function spawnEnemy(s: GameState, kind: EnemyKind, pos: Vec2, c: Content)
  *   (`shot`, id = the shooter's id) at the player's position at that moment, then
  *   keeps moving during a `cooldown`-long `recover`.
  * - Every attack emits `telegraph` (with its windup duration) when its windup starts.
+ * - Walking enemies steer around a pillar that is in their way (steerAroundPillars)
+ *   instead of pressing against it; lunges and bolts are still stopped by pillars,
+ *   so a pillar stays good cover.
  * - Finally active enemies are pushed apart from each other and out of the player
  *   (simple pairwise separation), then kept inside the arena and out of pillars.
  */
@@ -92,9 +95,42 @@ function telegraph(e: Enemy, duration: number): GameEvent {
   return { type: 'telegraph', id: e.id, kind: e.kind, duration };
 }
 
-/** Walks `distance` along `dir`, then resolves collisions. */
-function walk(s: GameState, e: Enemy, dir: Vec2, distance: number): void {
+/** Extra clearance an enemy keeps from a pillar it is walking around. */
+const PILLAR_MARGIN = 0.05;
+
+/**
+ * The direction to actually walk in to head `dir` for `ahead` units without
+ * running into a pillar. If a pillar blocks that straight line, the result is
+ * the tangent past the pillar on the side the line already favours (or, when
+ * already touching it, along its edge), so the enemy goes around instead of
+ * pressing against it. With a clear line the result is `dir` itself.
+ */
+export function steerAroundPillars(s: GameState, pos: Vec2, dir: Vec2, ahead: number, radius: number): Vec2 {
+  let best: { along: number; dir: Vec2 } | null = null;
+  for (const pl of s.arena.pillars) {
+    const R = pl.r + radius + PILLAR_MARGIN;
+    const mx = pl.pos.x - pos.x;
+    const mz = pl.pos.z - pos.z;
+    const along = mx * dir.x + mz * dir.z; // how far ahead the pillar's centre is
+    if (along <= 0 || along > ahead + R) continue;
+    const side = dir.x * mz - dir.z * mx; // > 0: the pillar's centre is to the left of the line
+    if (Math.abs(side) >= R) continue; // the line passes clear of it
+    if (best && best.along <= along) continue;
+    const L = Math.hypot(mx, mz);
+    const turn = side > 0 ? 1 : -1; // turn away from the centre: pass on the side the line already favours
+    // from the direction to the centre, turn by the tangent angle (a right angle when touching)
+    const a = (L > R ? Math.asin(R / L) : Math.PI / 2) * turn;
+    const cx = mx / L;
+    const cz = mz / L;
+    best = { along, dir: { x: cx * Math.cos(a) + cz * Math.sin(a), z: -cx * Math.sin(a) + cz * Math.cos(a) } };
+  }
+  return best ? best.dir : dir;
+}
+
+/** Walks `distance` towards `dir` (around any pillar within `ahead` units), then resolves collisions. */
+function walk(s: GameState, e: Enemy, dir: Vec2, distance: number, ahead = distance): void {
   if (distance <= 0) return;
+  dir = steerAroundPillars(s, e.pos, dir, ahead, e.radius);
   e.pos.x += dir.x * distance;
   e.pos.z += dir.z * distance;
   resolveCollisions(s, e.pos, e.radius);
@@ -112,7 +148,7 @@ function melee(s: GameState, e: Enemy, k: EnemyKindContent, dt: number): GameEve
         e.t = L.windup;
         return [telegraph(e, L.windup)];
       }
-      walk(s, e, dir, Math.min(k.speed * dt, Math.max(0, d - e.radius - p.radius)));
+      walk(s, e, dir, Math.min(k.speed * dt, Math.max(0, d - e.radius - p.radius)), d);
       return [];
     case 'windup':
       // aim stays locked from the windup start, so the player can sidestep
@@ -151,11 +187,11 @@ function keepDistance(s: GameState, e: Enemy, k: EnemyKindContent, dt: number): 
   const { d, dir } = toPlayer(s, e);
   const stepLen = k.speed * dt;
   if (!k.keepAway) {
-    walk(s, e, dir, Math.min(stepLen, Math.max(0, d - e.radius - s.player.radius)));
+    walk(s, e, dir, Math.min(stepLen, Math.max(0, d - e.radius - s.player.radius)), d);
   } else if (d < k.keepAway.min) {
-    walk(s, e, { x: -dir.x, z: -dir.z }, Math.min(stepLen, k.keepAway.min - d));
+    walk(s, e, { x: -dir.x, z: -dir.z }, Math.min(stepLen, k.keepAway.min - d), k.keepAway.min - d);
   } else if (d > k.keepAway.max) {
-    walk(s, e, dir, Math.min(stepLen, d - k.keepAway.max));
+    walk(s, e, dir, Math.min(stepLen, d - k.keepAway.max), d);
   }
 }
 

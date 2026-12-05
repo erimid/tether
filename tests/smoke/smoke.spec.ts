@@ -157,6 +157,16 @@ test('Ctrl+Shift+D opens the debug panel and a debug spawn works, with no consol
 
   // once wave 1 is on the floor, only our spawns change the count (the replica isn't attacking)
   await panel.getByRole('checkbox', { name: /God mode/ }).check();
+  // a mouse change hands the keyboard straight back to the game: no control in
+  // the panel keeps focus, so WASD moves the replica without an extra click
+  const focusInPanel = () => page.evaluate(() => !!document.activeElement?.closest('.debug'));
+  expect(await focusInPanel()).toBe(false);
+  const hpSlider = (await panel.getByRole('slider', { name: 'HP' }).boundingBox())!;
+  await page.mouse.click(hpSlider.x + hpSlider.width * 0.8, hpSlider.y + hpSlider.height / 2);
+  expect(await focusInPanel()).toBe(false);
+  await panel.getByText('Player and link').click();
+  await panel.getByText('Player and link').click();
+  expect(await focusInPanel()).toBe(false);
   const status = panel.locator('.debug__status');
   await expect(status).toContainText('fighting', { timeout: 10_000 });
   const count = async () => Number(/Enemies: (\d+)/.exec((await status.textContent()) ?? '')?.[1]);
@@ -180,6 +190,8 @@ test('Ctrl+Shift+D opens the debug panel and a debug spawn works, with no consol
   await field.fill('');
   await field.pressSequentially('7');
   await expect(field).toHaveValue('7');
+  // a number field keeps the keyboard while typing
+  expect(await focusInPanel()).toBe(true);
   await page.keyboard.press('Control+Shift+KeyD');
   await expect(panel).toBeHidden();
   expect(errors).toEqual([]);

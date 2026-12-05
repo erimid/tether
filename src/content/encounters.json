@@ -1,5 +1,7 @@
 {
   "introDuration": 2,
+  "reinforceWhenLeft": 1,
+  "healOnClear": 30,
   "spawnPoints": [
     { "x": 1.5, "z": 1.5 },
     { "x": 14.5, "z": 1.5 },
@@ -15,10 +17,44 @@
     { "x": 11.5, "z": 10.5 }
   ],
   "list": [
-    { "enemies": [{ "kind": "rusher", "count": 3 }] },
-    { "enemies": [{ "kind": "rusher", "count": 2 }, { "kind": "shooter", "count": 2 }] },
-    { "enemies": [{ "kind": "jammer", "count": 1 }, { "kind": "rusher", "count": 2 }, { "kind": "shooter", "count": 1 }] },
-    { "enemies": [{ "kind": "jammer", "count": 2 }, { "kind": "rusher", "count": 2 }, { "kind": "shooter", "count": 3 }] },
-    { "enemies": [{ "kind": "elite", "count": 1 }, { "kind": "rusher", "count": 2 }] }
+    {
+      "enemies": [{ "kind": "rusher", "count": 3 }],
+      "reinforcements": [
+        { "enemies": [{ "kind": "rusher", "count": 3 }] }
+      ]
+    },
+    {
+      "enemies": [{ "kind": "rusher", "count": 2 }, { "kind": "shooter", "count": 1 }],
+      "reinforcements": [
+        { "enemies": [{ "kind": "rusher", "count": 3 }, { "kind": "shooter", "count": 1 }] },
+        { "enemies": [{ "kind": "rusher", "count": 3 }, { "kind": "shooter", "count": 2 }] }
+      ]
+    },
+    {
+      "enemies": [{ "kind": "jammer", "count": 1 }, { "kind": "rusher", "count": 2 }],
+      "reinforcements": [
+        { "enemies": [{ "kind": "rusher", "count": 3 }, { "kind": "shooter", "count": 1 }] },
+        { "enemies": [{ "kind": "jammer", "count": 1 }, { "kind": "rusher", "count": 3 }, { "kind": "shooter", "count": 1 }] },
+        { "enemies": [{ "kind": "rusher", "count": 3 }, { "kind": "shooter", "count": 1 }] }
+      ]
+    },
+    {
+      "enemies": [{ "kind": "jammer", "count": 1 }, { "kind": "rusher", "count": 3 }, { "kind": "shooter", "count": 2 }],
+      "reinforcements": [
+        { "enemies": [{ "kind": "rusher", "count": 4 }, { "kind": "shooter", "count": 2 }] },
+        { "enemies": [{ "kind": "jammer", "count": 2 }, { "kind": "rusher", "count": 3 }, { "kind": "shooter", "count": 1 }] },
+        { "enemies": [{ "kind": "rusher", "count": 4 }, { "kind": "shooter", "count": 2 }] },
+        { "enemies": [{ "kind": "jammer", "count": 1 }, { "kind": "rusher", "count": 3 }, { "kind": "shooter", "count": 1 }] }
+      ]
+    },
+    {
+      "enemies": [{ "kind": "elite", "count": 1 }, { "kind": "rusher", "count": 2 }],
+      "reinforcements": [
+        { "enemies": [{ "kind": "rusher", "count": 3 }, { "kind": "shooter", "count": 1 }] },
+        { "enemies": [{ "kind": "jammer", "count": 1 }, { "kind": "rusher", "count": 3 }] },
+        { "enemies": [{ "kind": "rusher", "count": 3 }, { "kind": "shooter", "count": 2 }] },
+        { "enemies": [{ "kind": "rusher", "count": 4 }, { "kind": "shooter", "count": 1 }] }
+      ]
+    }
   ]
 }

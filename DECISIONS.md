@@ -29,3 +29,166 @@ A running log of what changed, why, and known issues. Newest entries go at the b
 - Rushers pressed right up against the replica are the hardest threat to read without colour: their arrow is short and partly under their own body.
 - Frame rate with the new effects has only been checked in the automated (software-rendered) browser, not measured on a real graphics card.
 - The lights flicker and the screen edge pulses while the ship pulls away. Both are slow (about one pulse a second) but there is no "reduce flashing" option yet.
+
+## Balance pass (M1) (Milestone 1, Task 12, 2026-12-05)
+
+### How it was done
+
+- **A bot played the real rules thousands of times.** `npm run sim` plays whole runs with scripted players of different skill and prints, for each encounter, how long it took, how much damage the bot took, how often it died there, how much of the time the link was low, and how often it used the phase step. It uses the exact rules and numbers the game ships with, just without the picture. It takes about a minute, so it is kept out of the normal checks. The files are `tests/sim/bot.ts` and `tests/sim/balance.sim.ts`.
+- **The bots:** *novice* (slow to decide, reacts to under half the warnings, backs off for a second after every hit, presses phase step at whatever is near, ignores jammers), *improving* (in between, goes for jammers), *competent* (dodges most warnings, saves phase step for a line of enemies or to close a gap, never spends the link into the red, goes for jammers), *competent, ignores jammers*, and *expert*.
+- **"First clear" is modelled as a session:** two novice attempts, then two improving, then competent until the room is cleared, with 8 seconds on the defeat screen each time.
+- **The real game was checked too.** A scripted browser run of the built game (real keys and mouse, circling and swinging blindly) showed reinforcements arriving, the heal between encounters, and no errors. That blind run died in encounter 1 on the first draft, which is why encounter 1 was cut back to six rushers.
+- **Bots are faster and steadier than people.** They never stop to look around for long and never panic. Expect real times to be longer than the table, and expect the playtest to move some of these numbers.
+
+### Results (300 runs per bot)
+
+| | Before | After |
+|---|---|---|
+| One full clear, competent bot | 0.8 min | 2.1 min |
+| Time to first clear, first-time session (median) | 3.4 min | 8.0 min (middle half 6.0 to 9.9) |
+| Attempts to first clear (average) | 4.0 | 4.0 |
+| Novice's first attempt ends in encounter 1 / 2 / 3 / 4 / 5 | 0 / 1 / 6 / 79 / 12 % | 0 / 0 / 10 / 88 / 1 % |
+| Clears the run: novice / improving / competent / expert | 0 / 45 / 87 / 95 % | 0 / 38 / 97 / 100 % |
+| Seconds per encounter 1 to 5, competent | 4 / 6 / 7 / 14 / 9 | 7 / 15 / 22 / 40 / 33 |
+| Damage taken per encounter 1 to 5, competent | 3 / 9 / 9 / 36 / 10 | 3 / 14 / 16 / 42 / 38 |
+| Damage taken per encounter 1 to 5, novice | 10 / 30 / 21 / 42 / 22 | 14 / 41 / 56 / 68 / (rarely gets there) |
+| Phase steps per minute, competent, encounters 2 / 3 / 4 / 5 | 15 / 10 / 4 / 7 | 13 / 6 / 5 / 4 |
+| Time an enemy spent stuck on a pillar, per run | 1.1 s in a 50 s run | 0.4 s in a 2 min run |
+
+Against the targets:
+
+- **First clear in 8 to 12 minutes:** the bot session lands at 8.0 minutes, the low end, on purpose, because people are slower than the bots.
+- **Encounter 4 is the first likely to kill you:** yes. Nobody dies in 1 or 2, about one novice in ten dies in 3, and nearly nine in ten novice first attempts end in 4. Encounter 5 (the elite) is then the wall for the next skill level: it ends about half of the improving bot's runs.
+- **The jammer forces a decision:** it now jams from further away than it stands, so it always matters. Hunting it and ignoring it come out about even for the competent bot: hunting keeps the link out of the red more (29% of encounter 4 spent low, against 39%) and gives about a quarter more phase steps; ignoring it clears a little faster. For the novice, who ignores jammers, the link is low for 58% of encounter 3 and 82% of encounter 4, and the low-link control lag is why it gets hit more there. Neither choice is simply correct, which is the aim. How bad low link *feels* is something only the playtest can judge.
+- **Phase step about once every 6 to 8 seconds in a heavy fight:** with no jammer about, the link refills one phase step every 5.7 seconds. In practice the competent bot uses it about every 9 seconds across a whole run (every 5 seconds in encounter 2, every 12 in encounter 4 where jammers eat the link); the improving bot about every 7 to 10 seconds in encounters 3 and 4. So it sits at the slow end of the target whenever jammers are alive, which is the jammer doing its job. If it feels starved in the playtest, raise the link refill from 7 to 8.
+- **Is it strong?** It now kills any basic enemy it passes through. For the bot, having it at all makes a clear about 9% faster; the bot never uses it to escape, so it is worth more than that to a person.
+
+### What changed, and why
+
+Encounters (`encounters.json`):
+
+- **Each encounter now comes in groups.** New rule: when only one enemy is left alive (`reinforceWhenLeft: 1`), the next group arrives. Before, each encounter was a single group that the bot cleared in 4 to 16 seconds, and the whole run took under a minute. Groups make a fight last longer without filling the room with enemies all at once or turning enemies into damage sponges.
+- **Encounter 1:** 3 rushers, then 3 more (was 3). A gentle warm-up while the pilot explains the controls.
+- **Encounter 2:** 2 rushers + 1 shooter, then 3 + 1, then 3 + 2 (was 2 + 2 at once). Shooters are introduced one at a time; bolts were the main source of damage for every bot.
+- **Encounter 3:** jammer + 2 rushers; then 3 rushers + 1 shooter; then jammer + 3 rushers + 1 shooter; then 3 rushers + 1 shooter (was jammer + 2 rushers + 1 shooter). The first jammer arrives with little else going on, so there is room to learn it.
+- **Encounter 4:** five groups, 32 enemies in all, including four jammers (two of them together) and eight shooters (was 7 enemies). This is the step up.
+- **Encounter 5:** the elite + 2 rushers, then four more groups while the elite is still alive (was the elite + 2 rushers, over in 9 seconds).
+- **Health comes back between encounters: 30** (`healOnClear`, new rule, was nothing). Without it, longer fights would have meant making every hit tiny. With it, the early encounters can cost something and encounter 4 can still be the first real danger.
+
+Enemies (`enemies.json`):
+
+- **Rusher lunge damage 12 → 8.** There are about three times as many rushers in a run now.
+- **Rusher warning time 0.45 s → 0.5 s.** A little more time to read the arrow; the novice bot was being hit by about one lunge in four.
+- **Shooter bolt damage 8 → 5.** Same reason as the rusher: many more bolts in a run.
+- **Shooter pause after a shot 1.6 s → 2.2 s** (so one shot every 2.8 s, was 2.2 s). Bolts were two thirds of the competent bot's damage; this gives time to close in on a shooter between shots.
+- **Jammer range 4 → 6.5.** The jammer stands 4 to 6 away from you, so with a range of 4 it only jammed when you walked up to it. It did nothing unless you chased it. Now it jams whenever it is in position.
+- **Jammer drain 15 → 14 per second.** Together with the faster refill below, an ignored jammer takes a full link to the red in about 11 seconds.
+- **Jammer health 40 → 30.** One full combo (38 damage) used to leave it on 2 health. Now one combo or one phase step kills it. The cost of a jammer is getting to it, not chewing through it.
+- **Elite health 160 → 300.** At 160 it died in about four seconds of swinging.
+- **Elite jam range 3 → 3.5 and drain 10 → 13 per second.** Standing toe to toe with the elite now slowly costs link (about 6 a second after refill), so you choose between spending the link early or losing it.
+- Elite lunge damage stays at 20 and its 30% knockback stays: it still gets pushed a little, which reads well.
+
+Link and phase step (`link.json`, `weapons.json`):
+
+- **Link refill 6 → 7 per second.** Jammers now take a real share of the link, so the base refill went up to keep phase step in use.
+- **Phase step cost 35 → 40.** With the refill at 7 this allows one every 5.7 seconds at best. From a full link you still get two in a row, but the second one drops the link into the red (below 25), which locks specials until it climbs back to 35.
+- **Phase step damage 25 → 30.** It now kills a rusher, shooter or jammer outright. A special that costs 40% of the meter should finish what it passes through.
+- **Phase step cooldown 1 s → 2 s.** Stops a double-tap from a full link.
+
+Rules (code, with tests):
+
+- **Enemies walk around pillars.** Before, an enemy in line with a pillar pressed against it and slid round slowly, or stood still if it was exactly behind it. Now walking enemies steer past. Lunges and bolts are still stopped by pillars, so a pillar is still cover.
+- **Reinforcement groups and the heal between encounters,** as described above. Both are set in `encounters.json`.
+- **Debug panel "Kill all"** also cancels the groups still to come, so it still ends the encounter in one press.
+
+Not changed: player health (100), speed, dash, the arc cutter, the low-link threshold (25) and the low-link penalties.
+
+### Known issues
+
+- **The times are bot times.** A competent bot clears in about 2 minutes; a person will likely take 3 to 4. If the playtest runs long, the simplest fix is to remove one group from encounter 4 or 5; if short, add one.
+- **The jammer choice is close to even for the bots.** The cost of fighting on low link is mostly lost phase steps and sloppy controls, which a bot barely feels. If ignoring jammers feels free in the playtest, raise the jammer drain (14) before anything else.
+- **Phase step in jammer-heavy fights is slower than the target** (about every 12 seconds in encounter 4 for a careful player). See the note above about raising the refill to 8.
+- **The HUD still says "Wave 1 / 5"** and gives no sign that another group is coming or that health was given back. That belongs to the UI polish pass.
+- **The debug panel's "jump to encounter" list** shows only the first group of each encounter.
+- **The pilot has no line for the heal.** The design's idea of the medic pushing a stim through the link would fit here later.
+- **Shooters still fire at a pillar you are hiding behind,** and enemies do not path around each other, only around pillars.
+
+## UI polish pass (M1) (Milestone 1, Task 12, 2026-12-05)
+
+Before and after pictures are in `screenshots/`, named `polish-before-…` and `polish-after-…`, at 1280×720, 2560×1080, 3440×1440 and 1024×600 (title screen and a mid-fight frame at each size, plus the low-link, save code, pause and debug panel views).
+
+### What changed, and why
+
+HUD:
+
+- **The top row is one family now.** HP and link sit on the same dark plate as the wave counter and the phase step box, all with the same margin. Before, the two bars floated bare over the picture and were hard to read against bright floor.
+- **Bigger numbers.** The HP and link numbers, the wave number and the phase step text are all a size up. At 1280×720 the old labels were about 10 px tall.
+- **HP bar shows what you just lost.** A pale strip stays where the health was for a moment, then drains away, and the number gives a small jolt. A hit is easier to notice out of the corner of your eye.
+- **Low link switches in one sharp beat.** The moment the link drops below the line: the edge of the view flashes orange once, the link bar flips to orange with a white snap, "LINK UNSTABLE" slides in, and a thin orange frame stays round the view for as long as the link is low. Coming back is the same beat in teal. Before, the only instant change was the bar colour; the screen static faded in over a third of a second, so the switch felt soft. The static still fades in as before.
+- **The warning no longer blinks as a whole.** Only a small dot on it pulses. The text stays readable.
+- **Wave counter shows the groups.** Under "WAVE 4 / 5" there is one small pip per enemy group in that wave, lit as each group arrives. When a new group walks in, a short notice appears under the counter: "REINFORCEMENTS · GROUP 2 / 5" (or "LAST GROUP").
+- **Clearing a wave shows the health you got back.** "WAVE CLEARED · +30 HP" appears under the counter, the HP bar glows teal and a "+30" lifts off it. The pilot's first wave-cleared line now says he is patching the replica up, so the reason comes from a crew member. (The number shown is what you actually gained, so it is smaller if you were nearly full.)
+- **Phase step box has a charge bar** along its bottom edge that fills as the link climbs toward the cost or the cooldown runs out, and the box gives a small pop when it becomes ready.
+
+Title screen:
+
+- The letters of TETHER arrive one after another. Under the logo is the link itself: a line from SHIP to REPLICA with a signal running along it. Faint scan lines drift down the screen, there is a violet glow behind the logo, and once you have won a run the title shows your best time and number of clears.
+
+Side panels (wide screens):
+
+- The right panel gained a **Group** row in the run stats and a **Best** section (clears, fastest time), which also fills some of the empty space below the stats.
+
+Settings and save:
+
+- **New setting: "Reduce flashing"** in the pause menu, off by default. When on: the cabin lights dim steadily instead of flickering while the ship pulls away; the edge glow holds at one level instead of pulsing; enemies winding up glow steadily instead of pulsing six times a second; a shooter's aim line goes solid instead of blinking before the shot; the red hurt flash is less than half as strong; the low-link static stops jumping; and nothing in the HUD blinks or flashes. Every warning still shows by shape, colour and motion, so no information is lost.
+- **The save format went from version 1 to version 2** to hold that setting. Old saves and old save codes still load: everything in them is kept and the new setting starts off. A test covers this.
+
+Fixes carried over from earlier reviews:
+
+- **Debug panel no longer swallows the keyboard.** After you change a checkbox, slider, drop-down or section header with the mouse, WASD works at once. Number fields keep the keyboard while you type, and if you drive the panel with the keyboard it keeps your place.
+- **Debug panel sits below the phase step box and stops above the version badge,** so both stay visible while it is open.
+- **Debug panel shows groups.** The status line reads "Wave 4/5 · group 2/5", and the "jump to encounter" list now says how many groups and enemies each encounter has (it used to list only the opening group).
+- **The spawn time tuning value now applies to the picture as well as the rules** from the next enemy that appears. Before, the picture kept the value it read at start-up.
+- **Crew messages wait while the game is paused.** Before, a line could run out unread behind the pause menu.
+- **Save code page and pause menu checked at 1024×600:** both fit with nothing cut off (now an automatic check).
+
+Sound levels (by reasoning from the numbers; nobody has listened to these changes):
+
+- **Player hurt 0.28 → 0.34.** It was no louder than hitting an enemy, and up to three enemy hits can sound at once. Taking damage is the more important thing to hear.
+- **Wave cleared chime 0.14 → 0.19.** It plays on top of the last kill's burst, which is twice as loud, and it now also marks the health coming back.
+- **Low-link drone filter 260 → 420 Hz.** The drone's base note is 55 Hz, which small laptop speakers cannot play; with the filter at 260 almost nothing they can play got through. Its loudness setting is unchanged.
+- Everything else was left alone. The numbers look reasonable against each other, and anything finer needs ears.
+
+### Known issues
+
+- **Sound levels are untested by ear,** including the three changes above.
+- **"Reduce flashing" does not follow the computer's own "reduce motion" setting.** It has to be switched on in the pause menu. (The HUD and title animations do follow the computer's setting.)
+- **With "Reduce flashing" on,** enemy hit flashes and the slash and spark effects are unchanged. They are single short flashes, not repeating ones.
+- **The reinforcement notice and pips appear when the group arrives,** not before. There is no advance warning that another group is coming, other than unlit pips.
+- **Notices keep counting down while paused.** A "WAVE CLEARED" notice can finish behind the pause menu. Crew messages do wait.
+- **Ultrawide: the right panel still has empty space** below the Best section, and the title screen logo stops growing above 1170 px of window height.
+- **The frame rate has still only been checked in the automated, software-rendered browser.**
+
+## Milestone 1: known issues at the end of the plan (2026-12-05)
+
+Everything still open across the milestone, in one place for the playtest.
+
+Balance (details in "Balance pass (M1)"):
+
+- Clear times come from bots, which are faster and steadier than people. Expect 3 to 4 minutes for a clean run by a person, against 2 for the bot.
+- Hunting jammers and ignoring them come out about even for the bots. If ignoring them feels free, raise the jammer drain first.
+- Phase step is slower than the target in jammer-heavy fights (about every 12 seconds in encounter 4).
+- Shooters still fire at a pillar you are hiding behind. Enemies steer round pillars but not round each other.
+
+Look and feel:
+
+- Rushers pressed right against the replica are the hardest threat to read without colour.
+- Frame rate has not been measured on a real graphics card.
+- Sound levels have never been checked by ear.
+
+UI:
+
+- No advance warning of reinforcements; notices do not wait while paused; empty space remains in the right panel on ultrawide (see the list above).
+- The pilot explains the health top-up only once, in his first wave-cleared line.
+
+Not in this milestone by design: touch controls, phone layouts, music, more than one room.

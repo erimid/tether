@@ -9,13 +9,13 @@ import { startLoop } from './loop';
 import { createRenderer } from './render/renderer';
 import { createInput } from './input/input';
 import './ui/ui.css';
-import { createHud } from './ui/hud';
+import { createHud, groupProgress } from './ui/hud';
 import { createSidePanels, type RunStats } from './ui/sidePanels';
 import { createCommsDirector, createCommsFeed } from './ui/comms';
 import { createMenus } from './ui/menus';
 import { restart } from './rules/step';
 import { createSfx } from './audio/sfx';
-import { getSettings, onSaveChange, recordWin, setVolume } from './settings';
+import { getSave, getSettings, onSaveChange, recordWin, setVolume } from './settings';
 import { createDebugPanel } from './ui/debug';
 
 const app = document.getElementById('app');
@@ -63,6 +63,8 @@ const say = (t: Parameters<typeof directors.fire>[0]): void => feed.say(director
 /** Run stats. The clock only runs while the sim does (not on the title or while paused). */
 const run = { time: 0, kills: 0, assisted: false };
 const stats = (): RunStats => ({
+  group: groupProgress(state, content).sent,
+  groups: groupProgress(state, content).total,
   time: run.time,
   kills: run.kills,
   wave: Math.min(state.encounter.index + 1, content.encounters.list.length),
@@ -94,9 +96,15 @@ const menus = createMenus(app, {
   onVolume: (v) => setVolume(v),
 });
 // settings changed (pause menu, debug panel, or a loaded save code): apply them now
+const applyCalm = (): void => {
+  // "reduce flashing": the stylesheet stops the blinking warnings (see ui.css)
+  app.dataset.calm = String(getSettings().reduceFlashing);
+};
+applyCalm();
 onSaveChange((d) => {
   state.settings.penalty = d.settings.penalty;
   sfx.setVolume(d.settings.volume);
+  applyCalm();
 });
 
 // Debug panel: Ctrl+Shift+D (hidden until then, on the live site too).
@@ -138,6 +146,8 @@ function layoutUi(): void {
   wideNow = wide;
   const ui = Math.min(1.3, Math.max(0.85, r.height / 900));
   app!.style.setProperty('--ui', String(ui));
+  // where the view starts, so the debug panel can sit clear of the HUD's top row
+  app!.style.setProperty('--view-top', `${r.top - c.top}px`);
   Object.assign(hud.el.style, { left: `${r.left - c.left}px`, top: `${r.top - c.top}px`, width: `${r.width}px`, height: `${r.height}px` });
   left!.dataset.wide = String(wide);
   right!.dataset.wide = String(wide);
@@ -193,10 +203,12 @@ startLoop(
     pending = [];
     // the pause menu suspends sound (loops included); the end screens keep their sting
     sfx.setPaused(menus.state === 'paused');
+    // comms lines wait too, so a line never runs out unread behind the pause menu
+    feed.setPaused(menus.state === 'paused');
     sfx.handle(events);
     layoutUi();
     hud.update(state, content);
-    panels.update(stats());
+    panels.update(stats(), getSave().best);
     if (menus.blocking) {
       // title or pause: the scene holds still, effects included
       holdFxAt ??= view.fxTime();
@@ -243,6 +255,7 @@ function watchEvents(events: GameEvent[]): void {
         say('pullAwayStart');
         break;
       case 'encounterCleared':
+        hud.waveCleared(state);
         if (!cleared) say('waveCleared');
         break;
       case 'victory':

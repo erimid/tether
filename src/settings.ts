@@ -1,4 +1,4 @@
-// Player settings (screen shake, volume, low-link penalty mode) and the save
+// Player settings (screen shake, volume, low-link penalty mode, reduce flashing) and the save
 // they live in. One source of truth: the save system (src/save/save.ts),
 // stored under localStorage `tether.save`. The old `tether.settings` key
 // (Tasks 8-10) is read once, as the defaults, when no save exists yet.
@@ -16,6 +16,8 @@ export interface Settings {
   volume: number;
   /** what a low link does to the player */
   penalty: PenaltyMode;
+  /** tames flicker and fast pulses: pull-away lights and edge pulse, wind-up pulse, blinking warnings */
+  reduceFlashing: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = defaultSave().settings;
@@ -47,6 +49,12 @@ export function onSaveChange(cb: (d: SaveData) => void): void {
 /** Turns screen shake on or off, now and for later visits. */
 export function setShakeEnabled(on: boolean): void {
   getSettings().shake = on;
+  commit();
+}
+
+/** Turns "reduce flashing" on or off, now and for later visits. */
+export function setReduceFlashing(on: boolean): void {
+  getSettings().reduceFlashing = on;
   commit();
 }
 

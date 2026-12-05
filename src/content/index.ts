@@ -111,12 +111,22 @@ export interface EnemiesContent {
 /**
  * The fixed encounter sequence. Each encounter has an `introDuration` s intro,
  * then its enemies appear at the `spawnPoints` furthest from the player (one
- * point each, so there must be at least as many points as the biggest encounter).
+ * point each, so there must be at least as many points as the biggest group).
+ * `enemies` is the opening group. Each entry of the optional `reinforcements`
+ * is a further group that arrives, in order, as soon as no more than
+ * `reinforceWhenLeft` enemies are still alive; the encounter is cleared when
+ * every group has arrived and all are dead. Clearing an encounter gives the
+ * player `healOnClear` HP back (never above the maximum).
  */
+export interface EncounterGroupContent {
+  enemies: { kind: EnemyKindName; count: number }[];
+}
 export interface EncountersContent {
   introDuration: number;
+  reinforceWhenLeft: number;
+  healOnClear: number;
   spawnPoints: Vec2Content[];
-  list: { enemies: { kind: EnemyKindName; count: number }[] }[];
+  list: (EncounterGroupContent & { reinforcements?: EncounterGroupContent[] })[];
 }
 
 /**
@@ -477,9 +487,9 @@ function validateEncounters(raw: unknown, player: PlayerContent, enemies: Enemie
     }
     return p;
   });
-  const list = r.arr('list').map((_, i) => ({
-    enemies: r.arr(`list.${i}.enemies`).map((__, j) => {
-      const q = `list.${i}.enemies.${j}`;
+  const group = (at: string): EncounterGroupContent => {
+    const enemies = r.arr(`${at}.enemies`).map((__, j) => {
+      const q = `${at}.enemies.${j}`;
       const kind = r.str(`${q}.kind`);
       if (!(ENEMY_KINDS as readonly string[]).includes(kind)) {
         throw new ContentError(file, `field "${q}.kind" must be one of ${ENEMY_KINDS.join(', ')} (got "${kind}")`);
@@ -487,17 +497,28 @@ function validateEncounters(raw: unknown, player: PlayerContent, enemies: Enemie
       const count = r.num(`${q}.count`, { min: 1 });
       if (!Number.isInteger(count)) throw new ContentError(file, `field "${q}.count" must be a whole number (got ${count})`);
       return { kind: kind as EnemyKindName, count };
-    }),
-  }));
-  if (list.length === 0) throw new ContentError(file, 'field "list" must have at least one encounter');
-  list.forEach((enc, i) => {
-    const n = enc.enemies.reduce((a, g) => a + g.count, 0);
-    if (n === 0) throw new ContentError(file, `field "list.${i}.enemies" must have at least one enemy`);
+    });
+    const n = enemies.reduce((a, g) => a + g.count, 0);
+    if (n === 0) throw new ContentError(file, `field "${at}.enemies" must have at least one enemy`);
     if (n > spawnPoints.length) {
-      throw new ContentError(file, `encounter ${i} has ${n} enemies but there are only ${spawnPoints.length} spawnPoints`);
+      throw new ContentError(file, `field "${at}.enemies" has ${n} enemies but there are only ${spawnPoints.length} spawnPoints`);
     }
+    return { enemies };
+  };
+  const list = r.arr('list').map((_, i) => {
+    const enc: EncountersContent['list'][number] = group(`list.${i}`);
+    if (r.has(`list.${i}.reinforcements`)) {
+      enc.reinforcements = r.arr(`list.${i}.reinforcements`).map((__, w) => group(`list.${i}.reinforcements.${w}`));
+    }
+    return enc;
   });
-  return { introDuration: r.num('introDuration', { min: 0 }), spawnPoints, list };
+  if (list.length === 0) throw new ContentError(file, 'field "list" must have at least one encounter');
+  const reinforceWhenLeft = r.num('reinforceWhenLeft', { min: 0 });
+  if (!Number.isInteger(reinforceWhenLeft)) {
+    throw new ContentError(file, `field "reinforceWhenLeft" must be a whole number (got ${reinforceWhenLeft})`);
+  }
+  const healOnClear = r.num('healOnClear', { min: 0 });
+  return { introDuration: r.num('introDuration', { min: 0 }), reinforceWhenLeft, healOnClear, spawnPoints, list };
 }
 
 function validateComms(raw: unknown): CommsContent {

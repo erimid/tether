@@ -37,7 +37,7 @@ describe('link content', () => {
   it('link.json has the starting values', () => {
     expect(content.link).toEqual({
       max: 100,
-      regen: 6,
+      regen: 7,
       low: { threshold: 25, restoreAt: 35 },
       pullAway: { drainPerSec: 8, duration: 10 },
       penalties: { drift: { inputLag: 0.08, wobble: 0.15, wobbleHz: 0.25 } },
@@ -68,7 +68,7 @@ describe('link meter', () => {
   it('regenerates to max and no further', () => {
     const s = fresh(50);
     run(s, 1);
-    expect(s.link.value).toBeCloseTo(56, 6);
+    expect(s.link.value).toBeCloseTo(57, 6);
     run(s, 20);
     expect(s.link.value).toBe(100);
   });
@@ -157,7 +157,7 @@ describe('pull-away', () => {
     expect(count(events, 'linkLow')).toBe(1); // dropped under 25 near the end
 
     events = run(s, 1); // regen is back
-    expect(s.link.value).toBeCloseTo(26, 6);
+    expect(s.link.value).toBeCloseTo(27, 6);
     expect(count(events, 'pullAwayEnd')).toBe(0);
   });
 

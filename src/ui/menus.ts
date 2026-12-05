@@ -2,7 +2,7 @@
 // screen's click is the player's first gesture, which is what unlocks audio:
 // register for it with `onFirstGesture`. (Any first click or key press counts,
 // so it also fires when a dev mode skips the title.)
-import { getSave, getSettings, importSaveCode, setPenalty, setShakeEnabled } from '../settings';
+import { getSave, getSettings, importSaveCode, setPenalty, setReduceFlashing, setShakeEnabled } from '../settings';
 import { exportCode, PENALTY_MODES } from '../save/save';
 import type { PenaltyMode } from '../rules/types';
 import { buildControls, buildStats, formatTime, type RunStats, type StatsView } from './sidePanels';
@@ -122,7 +122,27 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
     const start = button('Click to start', 'btn--primary btn--pulse', () => api.start());
     const card = document.createElement('div');
     card.className = 'menu__card menu__card--title';
-    card.append(heading('h1', 'menu__logo', 'TETHER'), heading('p', 'menu__tag', 'Hold the line. Hold the link.'), start);
+    // the logo's letters arrive one by one; under it, the link itself: ship at one
+    // end, replica at the other, a signal running between them
+    const logo = heading('h1', 'menu__logo', '');
+    logo.setAttribute('aria-label', 'Tether');
+    [...'TETHER'].forEach((ch, i) => {
+      const s = document.createElement('span');
+      s.textContent = ch;
+      s.setAttribute('aria-hidden', 'true');
+      s.style.setProperty('--i', String(i));
+      logo.append(s);
+    });
+    const link = document.createElement('div');
+    link.className = 'title__link';
+    link.setAttribute('aria-hidden', 'true');
+    link.innerHTML =
+      '<span class="title__end">SHIP</span><i class="title__node title__node--ship"></i><span class="title__line"><i class="title__signal"></i></span><i class="title__node title__node--replica"></i><span class="title__end">REPLICA</span>';
+    card.append(logo, link, heading('p', 'menu__tag', 'Hold the line. Hold the link.'), start);
+    const b = getSave().best;
+    if (b.clears > 0) {
+      card.append(heading('p', 'menu__best', `Best clear ${formatTime(b.fastestClear ?? 0)} · ${b.clears} clear${b.clears === 1 ? '' : 's'}`));
+    }
     show('title', card);
     root.onclick = () => api.start();
     start.focus({ preventScroll: true });
@@ -142,8 +162,16 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
       setPenalty(PENALTY_MODES[(i + 1) % PENALTY_MODES.length]);
       sync();
     });
+    const flashing = button('', 'btn--toggle', () => {
+      setReduceFlashing(!getSettings().reduceFlashing);
+      sync();
+    });
+    flashing.title = 'Steadies the flickering lights, pulsing glows and blinking warnings';
     const penaltyHint = heading('p', 'menu__hint', '');
     const sync = (): void => {
+      const calm = getSettings().reduceFlashing;
+      flashing.textContent = `Reduce flashing: ${calm ? 'On' : 'Off'}`;
+      flashing.setAttribute('aria-pressed', String(calm));
       const on = getSettings().shake;
       shake.textContent = `Screen shake: ${on ? 'On' : 'Off'}`;
       shake.setAttribute('aria-pressed', String(on));
@@ -183,7 +211,7 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
       pauseView = 'save';
       showPause();
     });
-    const body: Node[] = [resume, shake, vol, penaltyBox, saveBtn, button('Restart run', '', () => opts.onRestart())];
+    const body: Node[] = [resume, shake, flashing, vol, penaltyBox, saveBtn, button('Restart run', '', () => opts.onRestart())];
     const cols = document.createElement('div');
     cols.className = 'menu__cols';
     if (narrow) {

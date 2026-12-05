@@ -37,8 +37,8 @@ const throwing: SaveStore = {
 };
 
 const sample = (): SaveData => ({
-  saveVersion: 1,
-  settings: { penalty: 'fuzz', volume: 0.35, shake: false },
+  saveVersion: 2,
+  settings: { penalty: 'fuzz', volume: 0.35, shake: false, reduceFlashing: true },
   best: { clears: 3, fastestClear: 187.5 },
 });
 
@@ -82,7 +82,7 @@ describe('save codes', () => {
   });
 
   it('import rejects a code from a newer save version', () => {
-    const future = exportCode({ ...sample(), saveVersion: (SAVE_VERSION + 1) as 1 });
+    const future = exportCode({ ...sample(), saveVersion: (SAVE_VERSION + 1) as 2 });
     const r = importCode(future);
     expect('error' in r && r.error).toMatch(/newer/i);
   });
@@ -91,7 +91,8 @@ describe('save codes', () => {
 describe('migrate', () => {
   it('migrate fills defaults for missing fields', () => {
     const def = defaultSave();
-    expect(def.saveVersion).toBe(1);
+    expect(def.saveVersion).toBe(2);
+    expect(def.settings.reduceFlashing).toBe(false);
     expect(migrate(undefined)).toEqual(def);
     expect(migrate(null)).toEqual(def);
     expect(migrate('junk')).toEqual(def);
@@ -109,6 +110,24 @@ describe('migrate', () => {
         best: { clears: -4, fastestClear: 'fast' },
       }),
     ).toEqual({ ...def, settings: { ...def.settings, volume: 1 } });
+  });
+
+  it('a version 1 save (before "reduce flashing") loads with everything kept and the new setting off', () => {
+    const v1 = { saveVersion: 1, settings: { penalty: 'lockSpecials', volume: 0.25, shake: false }, best: { clears: 4, fastestClear: 201.5 } };
+    expect(migrate(v1)).toEqual({
+      saveVersion: 2,
+      settings: { penalty: 'lockSpecials', volume: 0.25, shake: false, reduceFlashing: false },
+      best: { clears: 4, fastestClear: 201.5 },
+    });
+    // a version 1 save in storage, and a version 1 save code, both still load
+    expect(loadSave(memoryStore({ [SAVE_KEY]: JSON.stringify(v1) })).best.clears).toBe(4);
+    const code = exportCode(v1 as unknown as SaveData);
+    const loaded = importCode(code);
+    expect('error' in loaded).toBe(false);
+    expect((loaded as SaveData).settings).toEqual({ penalty: 'lockSpecials', volume: 0.25, shake: false, reduceFlashing: false });
+    // the setting itself is kept once set, and a wrong type falls back to off
+    expect(migrate({ saveVersion: 2, settings: { reduceFlashing: true } }).settings.reduceFlashing).toBe(true);
+    expect(migrate({ saveVersion: 2, settings: { reduceFlashing: 'yes' } }).settings.reduceFlashing).toBe(false);
   });
 
   it('migrate reads the legacy tether.settings object (before saves existed)', () => {
@@ -130,10 +149,10 @@ describe('loadSave / writeSave', () => {
     expect(loadSave(memoryStore({ [SAVE_KEY]: '{not json' }))).toEqual(defaultSave());
   });
 
-  it('write then load gives the same save, with saveVersion 1', () => {
+  it('write then load gives the same save, with the current saveVersion', () => {
     const store = memoryStore();
     expect(writeSave(sample(), store)).toBe(true);
-    expect(JSON.parse(store.data[SAVE_KEY]).saveVersion).toBe(1);
+    expect(JSON.parse(store.data[SAVE_KEY]).saveVersion).toBe(SAVE_VERSION);
     expect(loadSave(store)).toEqual(sample());
   });
 
