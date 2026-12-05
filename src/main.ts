@@ -125,6 +125,22 @@ const debug = createDebugPanel(app, {
     if (menus.state === 'ended' || menus.state === 'playing') menus.playing();
   },
 });
+// Switching to another window or hiding the tab pauses a running fight, so the
+// replica isn't left standing in it and the warning loops go quiet. Not on the
+// title or end screens (nothing to pause), nor once the fight has been won or
+// lost, nor in a dev/shots showcase.
+function autoPause(): void {
+  if (showcase || menus.state !== 'playing') return;
+  if (state.encounter.status === 'victory' || state.encounter.status === 'defeat') return;
+  menus.pause();
+  // a hidden tab draws no frames, so hold sound and comms here rather than in the next frame
+  sfx.setPaused(true);
+  feed.setPaused(true);
+}
+window.addEventListener('blur', autoPause);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) autoPause();
+});
 // Audio only starts on the player's first click or key press (no AudioContext before it).
 menus.onFirstGesture(() => sfx.unlock());
 // The sim does not run behind the title screen; a dev/shots showcase skips the title.
@@ -234,7 +250,8 @@ startLoop(
  */
 function watchEvents(events: GameEvent[]): void {
   // first jammer on the floor: its lines, then the phase step hint right behind them
-  // (phaseHint is also what encounter 3, the first with a jammer, brings)
+  // (encounter 3 brings the first jammer). Low link alone does not trigger them:
+  // it can come from the player's own phase steps or a pull-away, with no drum about.
   const jammerSeen = state.enemies.some((e) => e.kind === 'jammer' && e.state !== 'dead');
   const cleared = events.some((e) => e.type === 'victory');
   for (const e of events) {
@@ -245,11 +262,9 @@ function watchEvents(events: GameEvent[]): void {
       case 'telegraph':
         say('firstTelegraph');
         break;
-      case 'linkLow':
-        if (!said.jammer) jammerLines();
-        break;
       case 'phaseDenied':
-        say('firstPhaseDenied');
+        // the line is about running short of link; a wall in the way gets only the "no" cue
+        if (!e.blocked) say('firstPhaseDenied');
         break;
       case 'pullAwayStart':
         say('pullAwayStart');

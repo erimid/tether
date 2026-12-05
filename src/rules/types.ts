@@ -89,7 +89,8 @@ export type GameEvent =
   | { type: 'telegraph'; id: number; kind: EnemyKind; duration: number }
   | { type: 'dash' }
   | { type: 'phase'; from: Vec2; to: Vec2 }
-  | { type: 'phaseDenied' }
+  /** `blocked`: a wall or pillar is in the way (otherwise the link is short or locked). */
+  | { type: 'phaseDenied'; blocked?: true }
   | { type: 'linkLow' }
   | { type: 'linkRestored' }
   | { type: 'pullAwayStart' }

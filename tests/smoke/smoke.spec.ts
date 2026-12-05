@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
+
+// the version badge shows package.json's version (playwright runs from the repo root)
+const VERSION = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
 
 // Loads the built game in a headless browser and fails on any console error
 // or uncaught page error. Also checks that the version badge is on screen and
@@ -19,7 +23,7 @@ test('game loads with no console errors and shows the version', async ({ page })
   await page.waitForTimeout(3000);
 
   expect(errors).toEqual([]);
-  await expect(page.getByText('v0.1.0')).toBeVisible();
+  await expect(page.getByText(`v${VERSION}`)).toBeVisible();
 
   // WebGL really works: the fallback note is absent and the game canvas holds
   // a live WebGL context with a non-zero drawing buffer.
@@ -90,6 +94,61 @@ test('title, HUD, comms line and pause menu work with no console errors', async 
   await expect(page.getByText('Screen shake')).toBeVisible();
   // 1280x720 has no side room, so the stats live in the pause menu
   await expect(page.locator('.menu .stats')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Paused')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// Switching window or hiding the tab pauses a running fight (and its sound), but
+// never the title screen.
+test('losing focus or hiding the tab pauses the fight, with no console errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  await page.addInitScript(() => {
+    const w = window as unknown as { AudioContext: typeof AudioContext; __ctx?: AudioContext };
+    const Real = w.AudioContext;
+    w.AudioContext = class extends Real {
+      constructor(...a: ConstructorParameters<typeof AudioContext>) {
+        super(...a);
+        w.__ctx = this;
+      }
+    };
+  });
+  await page.goto('/');
+  await expect(page.getByText('Click to start')).toBeVisible();
+  // the title screen has nothing to pause
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect(page.getByText('Paused')).toHaveCount(0);
+  await expect(page.getByText('Click to start')).toBeVisible();
+
+  await page.getByText('Click to start').click();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect(page.getByText('Paused')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Paused')).toHaveCount(0);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByText('Paused')).toBeVisible();
+  // the sound is held at once, without waiting for a frame
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __ctx?: AudioContext }).__ctx?.state))
+    .toBe('suspended');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  // coming back leaves the pause menu up until the player resumes
+  await page.waitForTimeout(300);
+  await expect(page.getByText('Paused')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByText('Paused')).toHaveCount(0);
   expect(errors).toEqual([]);

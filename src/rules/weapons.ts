@@ -1,6 +1,6 @@
 // Player weapons: the arc cutter melee combo and the phase step.
 import type { Content, GameEvent, GameState, InputFrame, Vec2 } from './types';
-import { sweepCircle } from './movement';
+import { slideDir, sweepCircle } from './movement';
 import { controlModifiers, trySpendLink } from './link';
 
 /** Timer leftovers below this count as zero. */
@@ -70,9 +70,12 @@ const hittable = (s: GameState) => s.enemies.filter((e) => e.state !== 'dead' &&
  *
  * Phase step: when pressed and off cooldown, it is denied (`phaseDenied`, link
  * unchanged) if specials are locked or the link is below `cost`. Otherwise it
- * spends the link and moves the player the full `distance` toward the aim point
- * (even if the aim point is nearer), stopping at the first wall or pillar in the
- * way. Every live enemy whose edge is within `pathRadius` of the travelled path is
+ * moves the player the full `distance` toward the aim point (even if the aim
+ * point is nearer), stopping at the first wall or pillar in the way; if that
+ * stops it short, it slides along the surface instead (see phaseDestination).
+ * If it would still travel less than `minTravel`, it is denied too
+ * (`phaseDenied` with `blocked`), costing nothing and starting no cooldown.
+ * Only a step that goes ahead spends the link. Every live enemy whose edge is within `pathRadius` of the travelled path is
  * damaged once. Then `invuln` seconds of invulnerability and a `cooldown`. A press
  * during the cooldown does nothing at all (no event): the cooldown is short and the
  * "no" cue is kept for the cases the player can fix (low or locked link).
@@ -140,10 +143,15 @@ function phaseStep(s: GameState, input: InputFrame, c: Content): GameEvent[] {
   const cfg = c.weapons.phaseStep;
   const p = s.player;
   // check the lock first so a locked press never spends link
-  if (controlModifiers(s, c).specialsLocked || !trySpendLink(s, cfg.cost)) return [{ type: 'phaseDenied' }];
+  if (controlModifiers(s, c).specialsLocked || s.link.value + EPS < cfg.cost) return [{ type: 'phaseDenied' }];
 
+  // where it lands, worked out before anything is spent
   const from = { ...p.pos };
-  const to = sweepCircle(s, from, aimDir(s, input.aim), cfg.distance, p.radius);
+  const minTravel = Math.min(cfg.minTravel, cfg.distance);
+  const to = phaseDestination(s, from, aimDir(s, input.aim), cfg.distance, p.radius, minTravel);
+  if (Math.hypot(to.x - from.x, to.z - from.z) < minTravel - EPS) return [{ type: 'phaseDenied', blocked: true }];
+  if (!trySpendLink(s, cfg.cost)) return [{ type: 'phaseDenied' }];
+
   p.pos = { ...to };
   p.dash.active = 0;
   p.invuln = Math.max(p.invuln, cfg.invuln);
@@ -156,4 +164,25 @@ function phaseStep(s: GameState, input: InputFrame, c: Content): GameEvent[] {
     }
   }
   return events;
+}
+
+/**
+ * Where a phase step from `from` along `dir` ends. A straight sweep first; if a
+ * wall or pillar stops it before `minTravel` (the player is up against it), and
+ * sliding along that surface gets further, it slides instead: the step keeps only the part of the aim that
+ * runs along the surface, so a glancing aim travels nearly the full distance and
+ * a dead-on one barely moves (and is then refused by the caller). The slide is
+ * swept from `from` too, so the step is always one straight, clear line.
+ */
+function phaseDestination(s: GameState, from: Vec2, dir: Vec2, distance: number, radius: number, minTravel: number): Vec2 {
+  const straight = sweepCircle(s, from, dir, distance, radius);
+  const travelled = Math.hypot(straight.x - from.x, straight.z - from.z);
+  if (travelled >= minTravel - EPS) return straight;
+  const along = slideDir(s, straight, dir, radius);
+  const keep = Math.hypot(along.x, along.z);
+  const slideUnit = unit(along);
+  if (!slideUnit) return straight;
+  const slid = sweepCircle(s, from, slideUnit, distance * keep, radius);
+  const slidTravel = Math.hypot(slid.x - from.x, slid.z - from.z);
+  return slidTravel > travelled ? slid : straight;
 }

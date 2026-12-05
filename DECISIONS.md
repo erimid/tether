@@ -42,25 +42,27 @@ A running log of what changed, why, and known issues. Newest entries go at the b
 
 ### Results (300 runs per bot)
 
+The "After" column is the final state, re-run after the final review raised the link refill to 8 and stopped phase steps into walls from costing link (see "Final review fixes" below).
+
 | | Before | After |
 |---|---|---|
 | One full clear, competent bot | 0.8 min | 2.1 min |
-| Time to first clear, first-time session (median) | 3.4 min | 8.0 min (middle half 6.0 to 9.9) |
-| Attempts to first clear (average) | 4.0 | 4.0 |
-| Novice's first attempt ends in encounter 1 / 2 / 3 / 4 / 5 | 0 / 1 / 6 / 79 / 12 % | 0 / 0 / 10 / 88 / 1 % |
-| Clears the run: novice / improving / competent / expert | 0 / 45 / 87 / 95 % | 0 / 38 / 97 / 100 % |
-| Seconds per encounter 1 to 5, competent | 4 / 6 / 7 / 14 / 9 | 7 / 15 / 22 / 40 / 33 |
-| Damage taken per encounter 1 to 5, competent | 3 / 9 / 9 / 36 / 10 | 3 / 14 / 16 / 42 / 38 |
-| Damage taken per encounter 1 to 5, novice | 10 / 30 / 21 / 42 / 22 | 14 / 41 / 56 / 68 / (rarely gets there) |
-| Phase steps per minute, competent, encounters 2 / 3 / 4 / 5 | 15 / 10 / 4 / 7 | 13 / 6 / 5 / 4 |
+| Time to first clear, first-time session (median) | 3.4 min | 7.7 min (middle half 5.9 to 9.3) |
+| Attempts to first clear (average) | 4.0 | 3.8 |
+| Novice's first attempt ends in encounter 1 / 2 / 3 / 4 / 5 | 0 / 1 / 6 / 79 / 12 % | 0 / 0 / 7 / 89 / 4 % |
+| Clears the run: novice / improving / competent / expert | 0 / 45 / 87 / 95 % | 0 / 46 / 96 / 100 % |
+| Seconds per encounter 1 to 5, competent | 4 / 6 / 7 / 14 / 9 | 7 / 15 / 21 / 39 / 32 |
+| Damage taken per encounter 1 to 5, competent | 3 / 9 / 9 / 36 / 10 | 1 / 16 / 14 / 41 / 36 |
+| Damage taken per encounter 1 to 5, novice | 10 / 30 / 21 / 42 / 22 | 15 / 41 / 50 / 72 / (rarely gets there) |
+| Phase steps per minute, competent, encounters 2 / 3 / 4 / 5 | 15 / 10 / 4 / 7 | 13 / 8 / 6 / 6 |
 | Time an enemy spent stuck on a pillar, per run | 1.1 s in a 50 s run | 0.4 s in a 2 min run |
 
 Against the targets:
 
-- **First clear in 8 to 12 minutes:** the bot session lands at 8.0 minutes, the low end, on purpose, because people are slower than the bots.
-- **Encounter 4 is the first likely to kill you:** yes. Nobody dies in 1 or 2, about one novice in ten dies in 3, and nearly nine in ten novice first attempts end in 4. Encounter 5 (the elite) is then the wall for the next skill level: it ends about half of the improving bot's runs.
-- **The jammer forces a decision:** it now jams from further away than it stands, so it always matters. Hunting it and ignoring it come out about even for the competent bot: hunting keeps the link out of the red more (29% of encounter 4 spent low, against 39%) and gives about a quarter more phase steps; ignoring it clears a little faster. For the novice, who ignores jammers, the link is low for 58% of encounter 3 and 82% of encounter 4, and the low-link control lag is why it gets hit more there. Neither choice is simply correct, which is the aim. How bad low link *feels* is something only the playtest can judge.
-- **Phase step about once every 6 to 8 seconds in a heavy fight:** with no jammer about, the link refills one phase step every 5.7 seconds. In practice the competent bot uses it about every 9 seconds across a whole run (every 5 seconds in encounter 2, every 12 in encounter 4 where jammers eat the link); the improving bot about every 7 to 10 seconds in encounters 3 and 4. So it sits at the slow end of the target whenever jammers are alive, which is the jammer doing its job. If it feels starved in the playtest, raise the link refill from 7 to 8.
+- **First clear in 8 to 12 minutes:** the bot session lands at 7.7 minutes, just under the low end, on purpose, because people are slower than the bots.
+- **Encounter 4 is the first likely to kill you:** yes. Nobody dies in 1 or 2, about one novice in fourteen dies in 3, and nearly nine in ten novice first attempts end in 4. Encounter 5 (the elite) is then the wall for the next skill level: it ends about half of the improving bot's runs (47%).
+- **The jammer forces a decision:** it now jams from further away than it stands, so it always matters. Hunting it and ignoring it come out about even for the competent bot: hunting keeps the link out of the red more (25% of encounter 4 spent low, against 32%) and gives about a fifth more phase steps (6.0 a minute against 5.0); ignoring it clears a little faster. For the novice, who ignores jammers, the link is low for 58% of encounter 3 and 82% of encounter 4, and the low-link control lag is why it gets hit more there. Neither choice is simply correct, which is the aim. How bad low link *feels* is something only the playtest can judge.
+- **Phase step about once every 6 to 8 seconds in a heavy fight:** with no jammer about, the link refills one phase step every 5.0 seconds. In practice the competent bot uses it about every 4.5 seconds in encounter 2, every 7.7 in encounter 3 and every 10 in encounters 4 and 5, where jammers eat the link; the improving bot about every 6 seconds in encounter 3 and every 8 in encounter 4. With the refill at 7 it was every 12.5 to 13.6 seconds in encounters 4 and 5, which is why the final review raised it. The careful player in encounter 4 still sits at about 10 seconds: that is the jammers doing their job, and it is accepted rather than tuned further before the playtest.
 - **Is it strong?** It now kills any basic enemy it passes through. For the bot, having it at all makes a clear about 9% faster; the bot never uses it to escape, so it is worth more than that to a person.
 
 ### What changed, and why
@@ -90,8 +92,8 @@ Enemies (`enemies.json`):
 
 Link and phase step (`link.json`, `weapons.json`):
 
-- **Link refill 6 → 7 per second.** Jammers now take a real share of the link, so the base refill went up to keep phase step in use.
-- **Phase step cost 35 → 40.** With the refill at 7 this allows one every 5.7 seconds at best. From a full link you still get two in a row, but the second one drops the link into the red (below 25), which locks specials until it climbs back to 35.
+- **Link refill 6 → 8 per second** (7 in this pass, 8 after the final review). Jammers now take a real share of the link, so the base refill went up to keep phase step in use. At 7 the careful bot only got a phase step every 12 to 14 seconds in encounters 4 and 5.
+- **Phase step cost 35 → 40.** With the refill at 8 this allows one every 5.0 seconds at best. From a full link you still get two in a row, but the second one drops the link into the red (below 25), which locks specials until it climbs back to 35.
 - **Phase step damage 25 → 30.** It now kills a rusher, shooter or jammer outright. A special that costs 40% of the meter should finish what it passes through.
 - **Phase step cooldown 1 s → 2 s.** Stops a double-tap from a full link.
 
@@ -107,7 +109,7 @@ Not changed: player health (100), speed, dash, the arc cutter, the low-link thre
 
 - **The times are bot times.** A competent bot clears in about 2 minutes; a person will likely take 3 to 4. If the playtest runs long, the simplest fix is to remove one group from encounter 4 or 5; if short, add one.
 - **The jammer choice is close to even for the bots.** The cost of fighting on low link is mostly lost phase steps and sloppy controls, which a bot barely feels. If ignoring jammers feels free in the playtest, raise the jammer drain (14) before anything else.
-- **Phase step in jammer-heavy fights is slower than the target** (about every 12 seconds in encounter 4 for a careful player). See the note above about raising the refill to 8.
+- **Phase step in jammer-heavy fights is a little slower than the target** (about every 10 seconds in encounters 4 and 5 for a careful player, even with the refill at 8). Accepted: it is the jammers' job. The playtest decides whether it feels starved.
 - **The HUD still says "Wave 1 / 5"** and gives no sign that another group is coming or that health was given back. That belongs to the UI polish pass.
 - **The debug panel's "jump to encounter" list** shows only the first group of each encounter.
 - **The pilot has no line for the heal.** The design's idea of the medic pushing a stim through the link would fit here later.
@@ -169,6 +171,27 @@ Sound levels (by reasoning from the numbers; nobody has listened to these change
 - **Ultrawide: the right panel still has empty space** below the Best section, and the title screen logo stops growing above 1170 px of window height.
 - **The frame rate has still only been checked in the automated, software-rendered browser.**
 
+## Final review fixes (Milestone 1, 2026-12-05)
+
+The final whole-game review found four things to fix before the playtest. All four are done, with tests.
+
+- **A phase step into a wall or pillar no longer eats your link.** Before, if the replica was touching a wall or a pillar and you aimed even slightly into it, the step went nowhere but still cost 40 link and started the 2-second cooldown. Now the game works out where the step will land before taking anything. If you are up against a surface, the step slides along it, keeping only the part of your aim that runs along it: aim almost along a wall and you get nearly the full step, aim nearly straight into it and you get very little. If the step would still move less than 1 unit (new setting `phaseStep.minTravel` in `weapons.json`), it is refused: you hear the "no" sound, nothing is spent and there is no cooldown. The pilot's "not enough link" line is kept for when the link really is short. The bots show how often this happened: in encounter 1 about half of the novice's phase steps went into a wall for nothing.
+- **The game pauses when you switch away.** Clicking into another window or hiding the tab now opens the pause menu, so the replica is not left standing in a fight, and the low-link drone and pull-away alarm go quiet at once. It only does this during a fight: not on the title screen, the victory or defeat screen, or in the moment between the last kill and the end screen. Coming back leaves the pause menu up until you resume. An automatic check covers it.
+- **Link refill 7 → 8 per second.** The careful bot was getting a phase step only every 12 to 14 seconds in encounters 4 and 5, against a target of every 6 to 8. It is now about every 10 seconds there. Everything else held: first clear about 7.7 minutes for the bot session, encounter 4 still ends nearly nine in ten novice first attempts, the elite still ends about half of the improving bot's runs, and hunting or ignoring jammers still come out about even. Full numbers are in the balance table above.
+- **The jammer lines only play when there is a jammer.** Before, the first time the link went low for any reason (three quick phase steps, or the ship pulling away) the pilot said "That drum's jamming the link... Kill the drum", even with no drum in the room, and the real explanation was then used up before the first jammer arrived in encounter 3. Now the lines, and the phase step hint after them, play when the first jammer appears.
+
+Small fixes from the same review:
+
+- **The first jammer line is true in every low-link mode.** It said "Controls go sloppy", which only happens in one of the three modes. It now says "Specials lock out while it's low."
+- **Two sound test files now run with the other tests** (they had been left out of `npm test` and the PR checks by mistake; both pass).
+- **The load check reads the version from `package.json`,** so changing the version number no longer breaks it.
+
+### Known issues
+
+- **A rusher lunging from against a wall stops at once.** Same cause as the phase step problem, but it favours the player, so it was left.
+- **A phase step that slides along a pillar goes in a straight line** along the pillar's side, not round its curve, so it travels a little less than a full step.
+- **Still open from the review, left for later:** Space can press Restart on the end screen if you are mashing dash as it appears; a run with live tuning changed in the debug panel (without god mode) can still be saved as a clear; a save from a newer version is quietly written back as the older one after a rollback; the frame rate with the low-link blur is unmeasured on a real graphics card; reinforcements have no sound; a few look-and-feel numbers are still in code.
+
 ## Milestone 1: known issues at the end of the plan (2026-12-05)
 
 Everything still open across the milestone, in one place for the playtest.
@@ -177,7 +200,7 @@ Balance (details in "Balance pass (M1)"):
 
 - Clear times come from bots, which are faster and steadier than people. Expect 3 to 4 minutes for a clean run by a person, against 2 for the bot.
 - Hunting jammers and ignoring them come out about even for the bots. If ignoring them feels free, raise the jammer drain first.
-- Phase step is slower than the target in jammer-heavy fights (about every 12 seconds in encounter 4).
+- Phase step is a little slower than the target in jammer-heavy fights (about every 10 seconds in encounters 4 and 5, with the link refill now 8).
 - Shooters still fire at a pillar you are hiding behind. Enemies steer round pillars but not round each other.
 
 Look and feel:
@@ -189,6 +212,8 @@ Look and feel:
 UI:
 
 - No advance warning of reinforcements; notices do not wait while paused; empty space remains in the right panel on ultrawide (see the list above).
+- Space can still press Restart on the end screen if you are mashing dash when it appears.
+- A run with live tuning changed in the debug panel (without god mode) can still be saved as a clear.
 - The pilot explains the health top-up only once, in his first wave-cleared line.
 
 Not in this milestone by design: touch controls, phone layouts, music, more than one room.

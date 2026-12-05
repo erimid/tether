@@ -71,6 +71,38 @@ export function sweepCircle(s: GameState, from: Vec2, dir: Vec2, distance: numbe
 }
 
 /**
+ * The part of `dir` that does not push into a wall or pillar the circle at `pos`
+ * is touching (within `touch`), for sliding along what blocked a sweep. Not
+ * normalised: its length is how much of the move survives (0 when blocked
+ * dead-on or wedged into a corner). Returns a new object.
+ */
+export function slideDir(s: GameState, pos: Vec2, dir: Vec2, radius: number, touch = 1e-6): Vec2 {
+  const d = { x: dir.x, z: dir.z };
+  // walls first, then pillars, then walls again (a pillar beside a wall can turn
+  // the slide back into the wall)
+  const walls = (): void => {
+    if (pos.x <= radius + touch && d.x < 0) d.x = 0;
+    if (pos.x >= s.arena.w - radius - touch && d.x > 0) d.x = 0;
+    if (pos.z <= radius + touch && d.z < 0) d.z = 0;
+    if (pos.z >= s.arena.d - radius - touch && d.z > 0) d.z = 0;
+  };
+  walls();
+  for (const p of s.arena.pillars) {
+    const nx = pos.x - p.pos.x;
+    const nz = pos.z - p.pos.z;
+    const dist = Math.hypot(nx, nz);
+    if (dist < 1e-9 || dist > p.r + radius + touch) continue;
+    const into = (d.x * nx + d.z * nz) / dist; // < 0: heading into the pillar
+    if (into < 0) {
+      d.x -= (into * nx) / dist;
+      d.z -= (into * nz) / dist;
+    }
+  }
+  walls();
+  return d;
+}
+
+/**
  * Advances the player's facing, dash and position by `dt` seconds. Mutates `s`.
  * Dash: if pressed and off cooldown, the player travels `dash.distance` along the
  * move direction (or facing, with no move input) over `dash.duration`, ignoring
