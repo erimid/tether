@@ -483,13 +483,15 @@ kbd {
 .menu__info {
   display: grid;
   gap: calc(8px * var(--ui));
-  width: min(300px, 100%);
+  width: min(calc(270px * var(--ui)), 100%);
+  flex-shrink: 0;
   text-align: left;
 }
 .menu__buttons {
   display: grid;
   gap: calc(10px * var(--ui));
-  width: min(260px, 100%);
+  width: min(calc(300px * var(--ui)), 100%);
+  flex-shrink: 0;
 }
 .menu__slider {
   display: grid;
@@ -547,6 +549,64 @@ kbd {
   }
 }
 
+.menu__cols {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: calc(14px * var(--ui)) calc(36px * var(--ui));
+  max-width: 100%;
+}
+.menu__group {
+  display: grid;
+  gap: calc(4px * var(--ui));
+}
+.menu__hint {
+  margin: 0;
+  max-width: calc(300px * var(--ui));
+  font-size: calc(12px * var(--ui));
+  color: var(--ink-dim);
+  text-align: center;
+}
+.menu__hint--error {
+  color: var(--danger);
+  font-weight: 600;
+}
+.menu__hint:empty {
+  display: none;
+}
+.menu__codecol {
+  display: grid;
+  gap: calc(8px * var(--ui));
+  width: min(calc(300px * var(--ui)), 100%);
+  text-align: left;
+}
+.menu__codecol .menu__hint {
+  text-align: left;
+}
+.menu__code {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  padding: calc(6px * var(--ui)) calc(8px * var(--ui));
+  font: calc(12px * var(--ui)) / 1.35 ui-monospace, Consolas, monospace;
+  color: var(--ink);
+  background: var(--steel-0);
+  border: 1px solid var(--steel-3);
+  border-radius: 3px;
+  overflow-wrap: anywhere;
+}
+.menu__code:focus {
+  outline: 1px solid var(--violet);
+}
+
+/* very narrow windows: the pause menu's columns stack */
+@media (max-width: 700px) {
+  .menu__cols {
+    flex-wrap: wrap;
+  }
+}
+
 /* short windows: tighter */
 @media (max-height: 640px) {
   .menu__logo {
@@ -555,5 +615,206 @@ kbd {
   .menu__card {
     padding: calc(16px * var(--ui)) calc(28px * var(--ui));
     gap: calc(8px * var(--ui));
+  }
+}
+
+/* ---------- debug panel (Ctrl+Shift+D) ---------- */
+.debug {
+  position: fixed;
+  z-index: 50;
+  top: 8px;
+  right: 8px;
+  width: min(340px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px 10px;
+  font: 12px/1.35 var(--font-body);
+  color: var(--ink);
+  background: #0b0d14f0;
+  border: 1px solid var(--steel-3);
+  border-left: 3px solid var(--teal);
+  border-radius: 4px;
+  box-shadow: 0 8px 30px #000c;
+  text-align: left;
+}
+.debug[hidden] {
+  display: none;
+}
+.debug__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 13px var(--font-title);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.debug__fps {
+  flex: 1;
+  font: 500 11px ui-monospace, Consolas, monospace;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--teal);
+  text-align: right;
+}
+.debug__status {
+  margin: 4px 0 6px;
+  color: var(--ink-dim);
+  font-size: 11px;
+}
+.debug__sec,
+.debug__sub {
+  border-top: 1px solid var(--steel-3);
+  padding: 4px 0;
+}
+.debug__sec > summary,
+.debug__sub > summary {
+  cursor: pointer;
+  font: 700 11px var(--font-title);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--violet);
+  padding: 2px 0;
+}
+.debug__sub {
+  margin-left: 6px;
+}
+.debug__sub > summary {
+  color: var(--ink-dim);
+  text-transform: none;
+  letter-spacing: 0.04em;
+}
+.debug__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 5px 0;
+}
+.debug__btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 4px 8px;
+  font: 600 12px var(--font-body);
+  color: var(--ink);
+  background: var(--steel-1);
+  border: 1px solid var(--violet-dim);
+  border-radius: 3px;
+}
+.debug__btn:hover,
+.debug__btn:focus-visible {
+  background: var(--steel-3);
+  border-color: var(--violet);
+  outline: none;
+}
+.debug__btn--on {
+  background: #5a3aa6;
+  border-color: var(--violet);
+}
+.debug__close {
+  padding: 0 7px;
+  font-size: 15px;
+}
+.debug__label {
+  color: var(--ink-dim);
+}
+.debug__hint {
+  color: var(--ink-dim);
+  font-size: 11px;
+  margin: 2px 0 4px;
+}
+.debug__input {
+  min-width: 0;
+  flex: 1;
+  padding: 3px 5px;
+  font: 12px var(--font-body);
+  color: var(--ink);
+  background: var(--steel-1);
+  border: 1px solid var(--steel-3);
+  border-radius: 3px;
+}
+.debug__input:focus {
+  outline: 1px solid var(--teal);
+}
+.debug__input--changed {
+  border-color: var(--teal);
+}
+.debug__input--bad {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+.debug__check,
+.debug__slider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 5px 0;
+  cursor: pointer;
+}
+.debug__slider .debug__label {
+  min-width: 78px;
+}
+.debug__slider input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--teal);
+}
+.debug__field {
+  display: grid;
+  grid-template-columns: 1fr 76px;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 3px 0;
+}
+.debug__path {
+  overflow-wrap: anywhere;
+  font: 11px ui-monospace, Consolas, monospace;
+  color: var(--ink);
+}
+.debug__num {
+  width: 76px;
+  flex: none;
+  box-sizing: border-box;
+}
+.debug__note {
+  grid-column: 1 / -1;
+  margin-top: -2px;
+  font-size: 10px;
+  color: #e5b85c;
+}
+.debug__msg {
+  min-height: 1em;
+  color: #e5b85c;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.debug__copy {
+  width: 100%;
+  height: 120px;
+  box-sizing: border-box;
+  font: 11px ui-monospace, Consolas, monospace;
+  color: var(--ink);
+  background: var(--steel-1);
+  border: 1px solid var(--steel-3);
+}
+.debug-spawning canvas.game-view {
+  cursor: crosshair;
+}
+/* pause menu columns: fixed widths, so the card sizes to fit both side by side
+   (a percentage cap would make the card's fit-content width ignore them) */
+.menu__cols > .menu__info {
+  width: calc(270px * var(--ui));
+}
+.menu__cols > .menu__buttons,
+.menu__cols > .menu__codecol {
+  width: calc(300px * var(--ui));
+  flex-shrink: 0;
+}
+@media (max-width: 700px) {
+  .menu__cols > .menu__info,
+  .menu__cols > .menu__buttons,
+  .menu__cols > .menu__codecol {
+    width: min(calc(300px * var(--ui)), 100%);
   }
 }

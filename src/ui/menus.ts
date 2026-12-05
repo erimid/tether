@@ -2,8 +2,18 @@
 // screen's click is the player's first gesture, which is what unlocks audio:
 // register for it with `onFirstGesture`. (Any first click or key press counts,
 // so it also fires when a dev mode skips the title.)
-import { getSettings, setShakeEnabled } from '../settings';
+import { getSave, getSettings, importSaveCode, setPenalty, setShakeEnabled } from '../settings';
+import { exportCode, PENALTY_MODES } from '../save/save';
+import type { PenaltyMode } from '../rules/types';
 import { buildControls, buildStats, formatTime, type RunStats, type StatsView } from './sidePanels';
+import { copyText } from './clipboard';
+
+/** Short names for the pause menu's low-link penalty button, with what each does. */
+const PENALTY_NAMES: Record<PenaltyMode, [string, string]> = {
+  drift: ['Drift', 'Low link: your controls lag and wobble'],
+  lockSpecials: ['Lock specials', 'Low link: only the phase step is locked'],
+  fuzz: ['Fuzz', 'Low link: static creeps in from the screen edges'],
+};
 
 export type MenuState = 'title' | 'playing' | 'paused' | 'ended';
 
@@ -47,6 +57,8 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
   let endTimer = 0;
   let narrow = false;
   let pauseStats: StatsView | null = null;
+  /** the pause menu's page: settings, or the save code page */
+  let pauseView: 'main' | 'save' = 'main';
   const gestureHooks: (() => void)[] = [];
   let gestured = false;
 
@@ -97,6 +109,7 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
     root.hidden = true;
     root.replaceChildren();
     pauseStats = null;
+    pauseView = 'main';
   };
   const heading = (tag: string, cls: string, text: string): HTMLElement => {
     const h = document.createElement(tag);
@@ -116,18 +129,32 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
   };
 
   const showPause = (): void => {
+    if (pauseView === 'save') {
+      showSaveCode();
+      return;
+    }
     const shake = button('', 'btn--toggle', () => {
       setShakeEnabled(!getSettings().shake);
       sync();
     });
+    const penalty = button('', 'btn--toggle', () => {
+      const i = PENALTY_MODES.indexOf(getSettings().penalty);
+      setPenalty(PENALTY_MODES[(i + 1) % PENALTY_MODES.length]);
+      sync();
+    });
+    const penaltyHint = heading('p', 'menu__hint', '');
     const sync = (): void => {
       const on = getSettings().shake;
       shake.textContent = `Screen shake: ${on ? 'On' : 'Off'}`;
       shake.setAttribute('aria-pressed', String(on));
+      const [name, what] = PENALTY_NAMES[getSettings().penalty];
+      penalty.textContent = `Penalty: ${name}`;
+      penalty.setAttribute('aria-label', `Low-link penalty: ${name}`);
+      penaltyHint.textContent = what;
     };
     sync();
     const card = document.createElement('div');
-    card.className = 'menu__card';
+    card.className = 'menu__card menu__card--pause';
     card.append(heading('h2', 'menu__head', 'Paused'));
     const resume = button('Resume', 'btn--primary', () => api.resume());
     const vol = document.createElement('label');
@@ -149,21 +176,104 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
       opts.onVolume?.(Number(slider.value) / 100);
     });
     vol.append(volText, slider);
-    const body: Node[] = [resume, shake, vol, button('Restart run', '', () => opts.onRestart())];
+    const penaltyBox = document.createElement('div');
+    penaltyBox.className = 'menu__group';
+    penaltyBox.append(penalty, penaltyHint);
+    const saveBtn = button('Export / import save', '', () => {
+      pauseView = 'save';
+      showPause();
+    });
+    const body: Node[] = [resume, shake, vol, penaltyBox, saveBtn, button('Restart run', '', () => opts.onRestart())];
+    const cols = document.createElement('div');
+    cols.className = 'menu__cols';
     if (narrow) {
       pauseStats = buildStats();
       const info = document.createElement('div');
       info.className = 'menu__info';
       info.append(heading('h3', 'menu__sub', 'Run'), pauseStats.el, heading('h3', 'menu__sub', 'Controls'), buildControls());
-      card.append(info);
+      cols.append(info);
     }
     const row = document.createElement('div');
     row.className = 'menu__buttons';
     row.append(...body);
-    card.append(row);
+    cols.append(row);
+    card.append(cols);
     show('pause', card);
     root.onclick = null;
     resume.focus({ preventScroll: true });
+  };
+
+  /** The pause menu's save code page: copy this save's code, or load one. */
+  const showSaveCode = (): void => {
+    const card = document.createElement('div');
+    card.className = 'menu__card menu__card--save';
+    const bestLine = heading('p', 'menu__hint', '');
+    const syncBest = (): void => {
+      const b = getSave().best;
+      bestLine.textContent =
+        b.clears === 0 ? 'This save: no clears yet.' : `This save: ${b.clears} clear${b.clears === 1 ? '' : 's'}, fastest ${formatTime(b.fastestClear ?? 0)}.`;
+    };
+    syncBest();
+
+    const out = document.createElement('textarea');
+    out.className = 'menu__code';
+    out.readOnly = true;
+    out.rows = 3;
+    out.spellcheck = false;
+    out.value = exportCode(getSave());
+    out.setAttribute('aria-label', 'Your save code');
+    out.addEventListener('focus', () => out.select());
+    const copyMsg = heading('p', 'menu__hint', '');
+    copyMsg.setAttribute('role', 'status');
+    const copy = button('Copy code', 'btn--primary', () => {
+      void copyText(out.value, out).then((ok) => {
+        copyMsg.textContent = ok ? 'Copied. Keep it somewhere safe.' : 'Copy blocked: the code is selected, press Ctrl+C.';
+        if (!ok) out.select();
+      });
+    });
+
+    const inp = document.createElement('textarea');
+    inp.className = 'menu__code';
+    inp.rows = 3;
+    inp.spellcheck = false;
+    inp.placeholder = 'Paste a save code here';
+    inp.setAttribute('aria-label', 'Save code to load');
+    const loadMsg = heading('p', 'menu__hint', '');
+    loadMsg.setAttribute('role', 'alert');
+    const load = button('Load code', '', () => {
+      const r = importSaveCode(inp.value);
+      if ('error' in r) {
+        loadMsg.textContent = `${r.error} Your current save has not changed.`;
+        loadMsg.classList.add('menu__hint--error');
+        return;
+      }
+      loadMsg.textContent = 'Save loaded. Your settings and best results now come from it.';
+      loadMsg.classList.remove('menu__hint--error');
+      inp.value = '';
+      out.value = exportCode(getSave());
+      syncBest();
+    });
+    const back = button('Back', '', () => {
+      pauseView = 'main';
+      showPause();
+    });
+
+    const col = (...kids: Node[]): HTMLDivElement => {
+      const d = document.createElement('div');
+      d.className = 'menu__codecol';
+      d.append(...kids);
+      return d;
+    };
+    const cols = document.createElement('div');
+    cols.className = 'menu__cols';
+    cols.append(
+      col(heading('h3', 'menu__sub', 'Your save code'), heading('p', 'menu__hint', 'Back up your save, or move it to another browser.'), out, copy, copyMsg, bestLine),
+      col(heading('h3', 'menu__sub', 'Load a save code'), heading('p', 'menu__hint', 'This replaces the save in this browser.'), inp, load, loadMsg),
+    );
+    card.append(heading('h2', 'menu__head', 'Save code'), cols, back);
+    show('pause', card);
+    root.onclick = null;
+    copy.focus({ preventScroll: true });
   };
 
   const showEnd = (kind: 'victory' | 'defeat', st: RunStats): void => {
@@ -250,6 +360,11 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
   showTitle();
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Escape' || e.repeat) return;
+    if (state === 'paused' && pauseView === 'save') {
+      pauseView = 'main';
+      showPause();
+      return;
+    }
     if (state === 'playing') api.pause();
     else if (state === 'paused') api.resume();
   });

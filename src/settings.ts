@@ -1,77 +1,85 @@
-// Player settings that live outside a save. For now just "screen shake on/off".
-// Stored in this browser under localStorage key `tether.settings` as JSON
-// `{ "shake": boolean, "volume": 0..1 }`. Everything is read defensively: a missing, blocked
-// or garbled store just means the defaults. Task 11's save system takes this
-// over (and migrates the key); Tasks 9/11 add the toggle to the pause and debug
-// panels, which call setShakeEnabled().
+// Player settings (screen shake, volume, low-link penalty mode) and the save
+// they live in. One source of truth: the save system (src/save/save.ts),
+// stored under localStorage `tether.save`. The old `tether.settings` key
+// (Tasks 8-10) is read once, as the defaults, when no save exists yet.
+//
+// fx, audio and the menus use getSettings() / setShakeEnabled() / setVolume();
+// main.ts listens with onSaveChange() to push changes into the game state and
+// the sound mixer (penalty mode, volume), including after a save code import.
+import type { PenaltyMode } from './rules/types';
+import { defaultSave, importAndStore, loadSave, recordClear, writeSave, type SaveData } from './save/save';
+
 export interface Settings {
   /** screen shake on hits; off = the view never moves */
   shake: boolean;
   /** master volume, 0 (mute) to 1 */
   volume: number;
+  /** what a low link does to the player */
+  penalty: PenaltyMode;
 }
 
-export const SETTINGS_KEY = 'tether.settings';
-export const DEFAULT_SETTINGS: Readonly<Settings> = { shake: true, volume: 0.7 };
+export const DEFAULT_SETTINGS: Readonly<Settings> = defaultSave().settings;
 
-type Store = Pick<Storage, 'getItem' | 'setItem'>;
+let save: SaveData | null = null;
+const listeners: ((d: SaveData) => void)[] = [];
 
-function browserStore(): Store | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null; // storage blocked (private mode, sandboxed frame)
-  }
+/** The live save (loaded from the browser on first use). */
+export function getSave(): SaveData {
+  return (save ??= loadSave());
 }
 
-/** Turns stored text into settings; anything missing or of the wrong type falls back to the default. */
-export function parseSettings(text: string | null | undefined): Settings {
-  const out: Settings = { ...DEFAULT_SETTINGS };
-  if (!text) return out;
-  try {
-    const raw: unknown = JSON.parse(text);
-    if (raw && typeof raw === 'object') {
-      const o = raw as { shake?: unknown; volume?: unknown };
-      if (typeof o.shake === 'boolean') out.shake = o.shake;
-      if (typeof o.volume === 'number' && Number.isFinite(o.volume)) out.volume = Math.min(1, Math.max(0, o.volume));
-    }
-  } catch {
-    // not JSON: keep the defaults
-  }
-  return out;
-}
-
-export function loadSettings(store: Store | null = browserStore()): Settings {
-  try {
-    return parseSettings(store?.getItem(SETTINGS_KEY));
-  } catch {
-    return { ...DEFAULT_SETTINGS };
-  }
-}
-
-export function saveSettings(settings: Settings, store: Store | null = browserStore()): void {
-  try {
-    store?.setItem(SETTINGS_KEY, JSON.stringify({ shake: settings.shake, volume: settings.volume }));
-  } catch {
-    // storage full or blocked: the setting still applies for this session
-  }
-}
-
-let current: Settings | null = null;
-
-/** The live settings (loaded from the browser on first use). */
+/** The live settings. The object stays the same across changes and imports, so it is safe to hold on to. */
 export function getSettings(): Settings {
-  return (current ??= loadSettings());
+  return getSave().settings;
+}
+
+function commit(): void {
+  const d = getSave();
+  writeSave(d); // storage full or blocked: the change still applies for this session
+  for (const cb of listeners) cb(d);
+}
+
+/** Runs `cb` after every settings or save change (not on first load). */
+export function onSaveChange(cb: (d: SaveData) => void): void {
+  listeners.push(cb);
 }
 
 /** Turns screen shake on or off, now and for later visits. */
 export function setShakeEnabled(on: boolean): void {
   getSettings().shake = on;
-  saveSettings(getSettings());
+  commit();
 }
 
 /** Sets the master volume (clamped to 0-1), now and for later visits. */
 export function setVolume(v: number): void {
   getSettings().volume = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : DEFAULT_SETTINGS.volume;
-  saveSettings(getSettings());
+  commit();
+}
+
+/** Sets the low-link penalty mode, now and for later visits. */
+export function setPenalty(p: PenaltyMode): void {
+  getSettings().penalty = p;
+  commit();
+}
+
+/** A won run, `seconds` long: counts it in the save's best results. */
+export function recordWin(seconds: number): void {
+  const d = getSave();
+  d.best = recordClear(d, seconds).best;
+  commit();
+}
+
+/**
+ * Loads a save code over the current save. A bad code returns `{ error }` and
+ * changes nothing. A good one replaces the save in place (getSettings() keeps
+ * returning the same object) and notifies the listeners.
+ */
+export function importSaveCode(code: string): SaveData | { error: string } {
+  const r = importAndStore(code);
+  if ('error' in r) return r;
+  const d = getSave();
+  Object.assign(d.settings, r.settings);
+  d.best = { ...r.best };
+  for (const cb of listeners) cb(d);
+  return d;
 }
