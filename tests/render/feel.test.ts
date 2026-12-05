@@ -120,16 +120,16 @@ describe('screen shake', () => {
 describe('settings (tether.settings)', () => {
   it('defaults to shake on for missing, garbled or wrong-typed data', () => {
     for (const text of [null, undefined, '', 'not json', '[]', '{"shake":"no"}', 'null', '42']) {
-      expect(parseSettings(text)).toEqual({ shake: true });
+      expect(parseSettings(text)).toEqual({ shake: true, volume: 0.7 });
     }
   });
   it('reads a stored choice and round-trips through a store', () => {
-    expect(parseSettings('{"shake":false}')).toEqual({ shake: false });
+    expect(parseSettings('{"shake":false}')).toEqual({ shake: false, volume: 0.7 });
     const data = new Map<string, string>();
     const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
-    saveSettings({ shake: false }, store);
-    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ shake: false });
-    expect(loadSettings(store)).toEqual({ shake: false });
+    saveSettings({ shake: false, volume: 0.3 }, store);
+    expect(JSON.parse(data.get(SETTINGS_KEY)!)).toEqual({ shake: false, volume: 0.3 });
+    expect(loadSettings(store)).toEqual({ shake: false, volume: 0.3 });
   });
   it('survives a store that throws or is missing', () => {
     const broken = {
@@ -140,9 +140,18 @@ describe('settings (tether.settings)', () => {
         throw new Error('full');
       },
     };
-    expect(loadSettings(broken)).toEqual({ shake: true });
-    expect(() => saveSettings({ shake: false }, broken)).not.toThrow();
-    expect(loadSettings(null)).toEqual({ shake: true });
+    expect(loadSettings(broken)).toEqual({ shake: true, volume: 0.7 });
+    expect(() => saveSettings({ shake: false, volume: 0.3 }, broken)).not.toThrow();
+    expect(loadSettings(null)).toEqual({ shake: true, volume: 0.7 });
+  });
+});
+
+describe('volume setting', () => {
+  it('clamps and defaults', () => {
+    expect(parseSettings('{"volume":5}').volume).toBe(1);
+    expect(parseSettings('{"volume":-1}').volume).toBe(0);
+    expect(parseSettings('{"volume":"loud"}').volume).toBe(0.7);
+    expect(parseSettings('{"shake":false}').volume).toBe(0.7);
   });
 });
 

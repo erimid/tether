@@ -12,6 +12,8 @@ export interface MenuOptions {
   onRestart(): void;
   onPause?(): void;
   onResume?(): void;
+  /** The master volume slider moved (0-1). */
+  onVolume?(v: number): void;
 }
 
 export interface Menus {
@@ -128,7 +130,26 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
     card.className = 'menu__card';
     card.append(heading('h2', 'menu__head', 'Paused'));
     const resume = button('Resume', 'btn--primary', () => api.resume());
-    const body: Node[] = [resume, shake, button('Restart run', '', () => opts.onRestart())];
+    const vol = document.createElement('label');
+    vol.className = 'menu__slider';
+    const volText = document.createElement('span');
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.step = '1';
+    slider.value = String(Math.round(getSettings().volume * 100));
+    slider.setAttribute('aria-label', 'Master volume');
+    const syncVol = (): void => {
+      volText.textContent = `Volume: ${slider.value}%`;
+    };
+    syncVol();
+    slider.addEventListener('input', () => {
+      syncVol();
+      opts.onVolume?.(Number(slider.value) / 100);
+    });
+    vol.append(volText, slider);
+    const body: Node[] = [resume, shake, vol, button('Restart run', '', () => opts.onRestart())];
     if (narrow) {
       pauseStats = buildStats();
       const info = document.createElement('div');

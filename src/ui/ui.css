@@ -491,6 +491,20 @@ kbd {
   gap: calc(10px * var(--ui));
   width: min(260px, 100%);
 }
+.menu__slider {
+  display: grid;
+  gap: calc(6px * var(--ui));
+  font-size: calc(14px * var(--ui));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  text-align: center;
+}
+.menu__slider input {
+  width: 100%;
+  accent-color: var(--violet);
+  cursor: pointer;
+}
 .btn {
   appearance: none;
   cursor: pointer;
