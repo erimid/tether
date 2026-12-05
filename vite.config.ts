@@ -15,6 +15,6 @@ export default defineConfig({
   // three.js alone is ~600 kB minified; one bundle is fine for this game.
   build: { chunkSizeWarningLimit: 1024 },
   test: {
-    include: ['tests/rules/**/*.test.ts', 'tests/render/**/*.test.ts', 'tests/input/**/*.test.ts'],
+    include: ['tests/rules/**/*.test.ts', 'tests/render/**/*.test.ts', 'tests/input/**/*.test.ts', 'tests/ui/**/*.test.ts'],
   },
 });
