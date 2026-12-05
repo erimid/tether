@@ -94,3 +94,42 @@ test('title, HUD, comms line and pause menu work with no console errors', async 
   await expect(page.getByText('Paused')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+// Audio starts on the first click or key press only: no AudioContext may exist
+// before the title click, and one must exist (and be wired up) after it.
+test('no AudioContext before the first gesture; one after, with no console errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' || msg.text().includes('AudioContext')) errors.push(`console: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  await page.addInitScript(() => {
+    const w = window as unknown as { AudioContext: typeof AudioContext; __audioMade: number };
+    w.__audioMade = 0;
+    const Real = w.AudioContext;
+    w.AudioContext = class extends Real {
+      constructor(...a: ConstructorParameters<typeof AudioContext>) {
+        super(...a);
+        w.__audioMade++;
+      }
+    };
+  });
+  await page.goto('/');
+  await expect(page.getByText('Click to start')).toBeVisible();
+  await page.waitForTimeout(1500);
+  const made = () => page.evaluate(() => (window as unknown as { __audioMade: number }).__audioMade);
+  expect(await made()).toBe(0);
+  await page.getByText('Click to start').click();
+  await page.waitForTimeout(800);
+  expect(await made()).toBe(1);
+  // the volume slider lives in the pause menu and is saved
+  await page.keyboard.press('Escape');
+  const slider = page.getByRole('slider', { name: 'Master volume' });
+  await expect(slider).toBeVisible();
+  await slider.fill('30');
+  await expect(page.getByText('Volume: 30%')).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tether.settings') ?? '{}').volume)).toBeCloseTo(0.3);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+});

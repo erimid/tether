@@ -14,6 +14,8 @@ import { createSidePanels, type RunStats } from './ui/sidePanels';
 import { createCommsDirector, createCommsFeed } from './ui/comms';
 import { createMenus } from './ui/menus';
 import { restart } from './rules/step';
+import { createSfx } from './audio/sfx';
+import { getSettings, setVolume } from './settings';
 
 const app = document.getElementById('app');
 if (!app) throw new Error('Missing #app element');
@@ -52,6 +54,7 @@ const feed = createCommsFeed(content.comms);
 const overlayHost = document.createElement('div');
 overlayHost.className = 'comms-overlay';
 app.append(overlayHost);
+const sfx = createSfx(content.audio, getSettings().volume);
 const say = (t: Parameters<typeof directors.fire>[0]): void => feed.say(directors.fire(t));
 
 /** Run stats. The clock only runs while the sim does (not on the title or while paused). */
@@ -77,12 +80,18 @@ const menus = createMenus(app, {
     run.time = 0;
     run.kills = 0;
     pending = [];
+    sfx.stopLoops();
     input.discardPresses();
     menus.playing();
   },
   onResume: () => input.discardPresses(),
+  onVolume: (v) => {
+    setVolume(v);
+    sfx.setVolume(v);
+  },
 });
-// Task 10 (audio): menus.onFirstGesture(() => ...) runs on the first click or key press.
+// Audio only starts on the player's first click or key press (no AudioContext before it).
+menus.onFirstGesture(() => sfx.unlock());
 // The sim does not run behind the title screen; a dev/shots showcase skips the title.
 if (showcase) menus.start();
 
@@ -145,6 +154,9 @@ startLoop(
   (alpha) => {
     const events = pending;
     pending = [];
+    // the pause menu suspends sound (loops included); the end screens keep their sting
+    sfx.setPaused(menus.state === 'paused');
+    sfx.handle(events);
     layoutUi();
     hud.update(state, content);
     panels.update(stats());

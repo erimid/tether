@@ -11,6 +11,7 @@ import enemiesJson from './enemies.json';
 import encountersJson from './encounters.json';
 import fxJson from './fx.json';
 import commsJson from './comms.json';
+import audioJson from './audio.json';
 
 export interface Vec2Content { x: number; z: number }
 export interface PillarContent { pos: Vec2Content; r: number }
@@ -184,7 +185,53 @@ export interface CommsContent {
   lines: { id: string; trigger: CommsTrigger; text: string }[];
 }
 
+export const WAVES = ['sine', 'square', 'sawtooth', 'triangle', 'noise'] as const;
+export type WaveName = (typeof WAVES)[number];
+export const FILTER_TYPES = ['lowpass', 'bandpass', 'highpass'] as const;
+export type FilterTypeName = (typeof FILTER_TYPES)[number];
+/** One synthesized sound part. `delay`, `dur`, `attack` in seconds; `freq` slides to `freqEnd` (Hz). */
+export interface AudioLayer {
+  wave: WaveName;
+  freq: number;
+  freqEnd: number;
+  dur: number;
+  gain: number;
+  /** seconds of fade-in; the rest of `dur` fades out (so a long attack is a reverse swell) */
+  attack: number;
+  delay: number;
+  /** windups: the layer lasts as long as the telegraph (`dur` is the fallback), its attack scaled to match */
+  stretch: boolean;
+  filter?: { type: FilterTypeName; freq?: number; freqEnd?: number; q: number };
+}
+export const SOUND_NAMES = ['hit', 'kill', 'dash', 'phase', 'phaseDenied', 'hurt', 'shot', 'cleared', 'victory', 'defeat'] as const;
+export type SoundName = (typeof SOUND_NAMES)[number];
+/** Synthesized sound set (Task 10), read only by src/audio. Gains are 0-1 of full scale before the master limiter. */
+export interface AudioContent {
+  master: {
+    compressor: { threshold: number; knee: number; ratio: number; attack: number; release: number };
+    busGain: number;
+    /** layers playing at once; new non-sting sounds are dropped past this */
+    maxVoices: number;
+    /** per frame batch of events: at most this many of each sound start */
+    maxPerBatch: { hit: number; kill: number; windup: number; swing: number; shot: number };
+    /** random pitch variation, +-fraction */
+    pitchJitter: number;
+    rampSec: number;
+    /** slider 0-1 is raised to this power for loudness */
+    volumeCurve: number;
+  };
+  /** the three combo swings, pitch rising 1 -> 3 */
+  swing: AudioLayer[][];
+  sounds: Record<SoundName, AudioLayer[]>;
+  windup: Record<EnemyKindName, AudioLayer[]>;
+  /** low-link warning loop */
+  drone: { freq: number; detune: number; wobbleHz: number; wobbleDepth: number; cutoff: number; gain: number; fadeIn: number; fadeOut: number };
+  /** pull-away alarm loop */
+  alarm: { freq: number; freqHigh: number; pulseHz: number; cutoff: number; gain: number; fadeIn: number; fadeOut: number };
+}
+
 export interface Content {
+  audio: AudioContent;
   fx: FxContent;
   comms: CommsContent;
   player: PlayerContent;
@@ -198,6 +245,7 @@ export interface Content {
 export type ContentSources = { [K in keyof Content]: unknown };
 
 const defaultSources: ContentSources = {
+  audio: audioJson,
   fx: fxJson,
   comms: commsJson,
   player: playerJson,
@@ -252,6 +300,12 @@ class Reader {
     } catch {
       return false;
     }
+  }
+
+  bool(path: string): boolean {
+    const v = this.get(path);
+    if (typeof v !== 'boolean') throw new ContentError(this.file, `field "${path}" must be true or false (got ${JSON.stringify(v)})`);
+    return v;
   }
 
   str(path: string): string {
@@ -545,6 +599,84 @@ function validateFx(raw: unknown): FxContent {
   };
 }
 
+function validateAudio(raw: unknown): AudioContent {
+  const file = 'audio.json';
+  const r = new Reader(file, raw);
+  const layer = (p: string): AudioLayer => {
+    const wave = r.str(`${p}.wave`);
+    if (!(WAVES as readonly string[]).includes(wave)) {
+      throw new ContentError(file, `field "${p}.wave" must be one of ${WAVES.join(', ')} (got "${wave}")`);
+    }
+    const dur = r.num(`${p}.dur`, { positive: true });
+    const attack = r.has(`${p}.attack`) ? r.num(`${p}.attack`, { min: 0 }) : 0.005;
+    if (attack > dur) throw new ContentError(file, `field "${p}.attack" must be at most dur (${dur}) (got ${attack})`);
+    const freq = r.num(`${p}.freq`, { positive: true });
+    const out: AudioLayer = {
+      wave: wave as WaveName,
+      freq,
+      freqEnd: r.has(`${p}.freqEnd`) ? r.num(`${p}.freqEnd`, { positive: true }) : freq,
+      dur,
+      gain: r.num(`${p}.gain`, { min: 0 }),
+      attack,
+      delay: r.has(`${p}.delay`) ? r.num(`${p}.delay`, { min: 0 }) : 0,
+      stretch: r.has(`${p}.stretch`) ? r.bool(`${p}.stretch`) : false,
+    };
+    if (out.gain > 1) throw new ContentError(file, `field "${p}.gain" must be at most 1 (got ${out.gain})`);
+    if (r.has(`${p}.filter`)) {
+      const type = r.str(`${p}.filter.type`);
+      if (!(FILTER_TYPES as readonly string[]).includes(type)) {
+        throw new ContentError(file, `field "${p}.filter.type" must be one of ${FILTER_TYPES.join(', ')} (got "${type}")`);
+      }
+      const f: NonNullable<AudioLayer['filter']> = { type: type as FilterTypeName, q: r.num(`${p}.filter.q`, { positive: true }) };
+      if (r.has(`${p}.filter.freq`)) f.freq = r.num(`${p}.filter.freq`, { positive: true });
+      if (r.has(`${p}.filter.freqEnd`)) f.freqEnd = r.num(`${p}.filter.freqEnd`, { positive: true });
+      out.filter = f;
+    }
+    return out;
+  };
+  const layers = (p: string): AudioLayer[] => {
+    const list = r.arr(p).map((_, i) => layer(`${p}.${i}`));
+    if (list.length === 0) throw new ContentError(file, `field "${p}" must have at least one layer`);
+    return list;
+  };
+  const swingSteps = r.arr('swing');
+  if (swingSteps.length !== 3) throw new ContentError(file, `field "swing" must list exactly 3 combo steps (got ${swingSteps.length})`);
+  const sounds = {} as Record<SoundName, AudioLayer[]>;
+  for (const n of SOUND_NAMES) sounds[n] = layers(`sounds.${n}`);
+  const windup = {} as Record<EnemyKindName, AudioLayer[]>;
+  for (const k of ENEMY_KINDS) windup[k] = layers(`windup.${k}`);
+  const loop = (p: string, keys: string[]): Record<string, number> => {
+    const o: Record<string, number> = {};
+    for (const k of keys) o[k] = r.num(`${p}.${k}`, { min: 0 });
+    for (const k of ['freq', 'cutoff', 'gain']) if (o[k] <= 0) throw new ContentError(file, `field "${p}.${k}" must be greater than 0 (got ${o[k]})`);
+    return o;
+  };
+  const maxVoices = r.num('master.maxVoices', { min: 1 });
+  const batch = (k: string): number => r.num(`master.maxPerBatch.${k}`, { min: 1 });
+  return {
+    master: {
+      compressor: {
+        threshold: r.num('master.compressor.threshold'),
+        knee: r.num('master.compressor.knee', { min: 0 }),
+        ratio: r.num('master.compressor.ratio', { min: 1 }),
+        attack: r.num('master.compressor.attack', { min: 0 }),
+        release: r.num('master.compressor.release', { min: 0 }),
+      },
+      busGain: r.num('master.busGain', { positive: true }),
+      maxVoices,
+      maxPerBatch: { hit: batch('hit'), kill: batch('kill'), windup: batch('windup'), swing: batch('swing'), shot: batch('shot') },
+      pitchJitter: r.num('master.pitchJitter', { min: 0 }),
+      rampSec: r.num('master.rampSec', { positive: true }),
+      volumeCurve: r.num('master.volumeCurve', { positive: true }),
+    },
+    swing: swingSteps.map((_, i) => layers(`swing.${i}`)),
+    sounds,
+    windup,
+    drone: loop('drone', ['freq', 'detune', 'wobbleHz', 'wobbleDepth', 'cutoff', 'gain', 'fadeIn', 'fadeOut']) as AudioContent['drone'],
+    alarm: loop('alarm', ['freq', 'freqHigh', 'pulseHz', 'cutoff', 'gain', 'fadeIn', 'fadeOut']) as AudioContent['alarm'],
+  };
+}
+
 /**
  * Validates and returns all game content. Pass `overrides` to replace one or
  * more files (used by tests and, later, the debug tuning panel).
@@ -554,6 +686,7 @@ export function loadContent(overrides: Partial<ContentSources> = {}): Content {
   const player = validatePlayer(src.player);
   const enemies = validateEnemies(src.enemies);
   return {
+    audio: validateAudio(src.audio),
     fx: validateFx(src.fx),
     comms: validateComms(src.comms),
     player,

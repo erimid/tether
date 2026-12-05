@@ -1,0 +1,92 @@
+{
+  "master": {
+    "compressor": { "threshold": -16, "knee": 12, "ratio": 8, "attack": 0.003, "release": 0.2 },
+    "busGain": 0.8,
+    "maxVoices": 28,
+    "maxPerBatch": { "hit": 3, "kill": 2, "windup": 3, "swing": 1, "shot": 2 },
+    "pitchJitter": 0.05,
+    "rampSec": 0.012,
+    "volumeCurve": 2
+  },
+  "swing": [
+    [
+      { "wave": "noise", "freq": 1800, "freqEnd": 3200, "dur": 0.12, "gain": 0.22, "attack": 0.02, "filter": { "type": "bandpass", "q": 1.2 } },
+      { "wave": "sawtooth", "freq": 300, "freqEnd": 460, "dur": 0.1, "gain": 0.06, "attack": 0.015 }
+    ],
+    [
+      { "wave": "noise", "freq": 2300, "freqEnd": 4000, "dur": 0.12, "gain": 0.22, "attack": 0.02, "filter": { "type": "bandpass", "q": 1.2 } },
+      { "wave": "sawtooth", "freq": 380, "freqEnd": 600, "dur": 0.1, "gain": 0.06, "attack": 0.015 }
+    ],
+    [
+      { "wave": "noise", "freq": 2900, "freqEnd": 5200, "dur": 0.17, "gain": 0.26, "attack": 0.025, "filter": { "type": "bandpass", "q": 1.2 } },
+      { "wave": "sawtooth", "freq": 480, "freqEnd": 860, "dur": 0.15, "gain": 0.08, "attack": 0.02 },
+      { "wave": "sine", "freq": 110, "freqEnd": 70, "dur": 0.2, "gain": 0.18, "attack": 0.01, "delay": 0.03 }
+    ]
+  ],
+  "sounds": {
+    "hit": [
+      { "wave": "noise", "freq": 2400, "freqEnd": 900, "dur": 0.06, "gain": 0.3, "attack": 0.004, "filter": { "type": "bandpass", "q": 0.8 } },
+      { "wave": "triangle", "freq": 220, "freqEnd": 90, "dur": 0.09, "gain": 0.3, "attack": 0.004 }
+    ],
+    "kill": [
+      { "wave": "noise", "freq": 1600, "freqEnd": 300, "dur": 0.28, "gain": 0.28, "attack": 0.006, "filter": { "type": "lowpass", "q": 0.7 } },
+      { "wave": "sawtooth", "freq": 420, "freqEnd": 70, "dur": 0.24, "gain": 0.16, "attack": 0.006 },
+      { "wave": "sine", "freq": 1100, "freqEnd": 1500, "dur": 0.16, "gain": 0.1, "attack": 0.004, "delay": 0.02 }
+    ],
+    "dash": [
+      { "wave": "noise", "freq": 900, "freqEnd": 3600, "dur": 0.2, "gain": 0.22, "attack": 0.03, "filter": { "type": "bandpass", "q": 0.9 } },
+      { "wave": "sine", "freq": 200, "freqEnd": 520, "dur": 0.18, "gain": 0.12, "attack": 0.04 }
+    ],
+    "phase": [
+      { "wave": "noise", "freq": 600, "freqEnd": 6000, "dur": 0.42, "gain": 0.3, "attack": 0.34, "filter": { "type": "bandpass", "q": 1.4 } },
+      { "wave": "sine", "freq": 220, "freqEnd": 1320, "dur": 0.4, "gain": 0.16, "attack": 0.32 },
+      { "wave": "sine", "freq": 1760, "freqEnd": 440, "dur": 0.14, "gain": 0.14, "attack": 0.006, "delay": 0.4 }
+    ],
+    "phaseDenied": [
+      { "wave": "square", "freq": 95, "freqEnd": 80, "dur": 0.2, "gain": 0.12, "attack": 0.01, "filter": { "type": "lowpass", "freq": 420, "q": 0.7 } },
+      { "wave": "square", "freq": 101, "freqEnd": 85, "dur": 0.2, "gain": 0.1, "attack": 0.01, "filter": { "type": "lowpass", "freq": 420, "q": 0.7 } }
+    ],
+    "hurt": [
+      { "wave": "sawtooth", "freq": 180, "freqEnd": 60, "dur": 0.3, "gain": 0.28, "attack": 0.005, "filter": { "type": "lowpass", "freq": 900, "q": 0.9 } },
+      { "wave": "noise", "freq": 700, "freqEnd": 200, "dur": 0.22, "gain": 0.28, "attack": 0.004, "filter": { "type": "lowpass", "q": 0.7 } }
+    ],
+    "shot": [
+      { "wave": "square", "freq": 760, "freqEnd": 260, "dur": 0.14, "gain": 0.1, "attack": 0.004, "filter": { "type": "lowpass", "freq": 2400, "q": 0.7 } }
+    ],
+    "cleared": [
+      { "wave": "triangle", "freq": 523, "dur": 0.22, "gain": 0.14, "attack": 0.01 },
+      { "wave": "triangle", "freq": 784, "dur": 0.3, "gain": 0.14, "attack": 0.01, "delay": 0.1 }
+    ],
+    "victory": [
+      { "wave": "triangle", "freq": 392, "dur": 0.4, "gain": 0.2, "attack": 0.02 },
+      { "wave": "triangle", "freq": 494, "dur": 0.4, "gain": 0.2, "attack": 0.02, "delay": 0.14 },
+      { "wave": "triangle", "freq": 587, "dur": 0.4, "gain": 0.2, "attack": 0.02, "delay": 0.28 },
+      { "wave": "triangle", "freq": 784, "dur": 1.1, "gain": 0.22, "attack": 0.03, "delay": 0.42 },
+      { "wave": "sine", "freq": 1568, "dur": 1.0, "gain": 0.07, "attack": 0.05, "delay": 0.42 }
+    ],
+    "defeat": [
+      { "wave": "sawtooth", "freq": 330, "freqEnd": 300, "dur": 0.5, "gain": 0.14, "attack": 0.02, "filter": { "type": "lowpass", "freq": 1200, "q": 0.7 } },
+      { "wave": "sawtooth", "freq": 262, "freqEnd": 230, "dur": 0.55, "gain": 0.14, "attack": 0.02, "delay": 0.3, "filter": { "type": "lowpass", "freq": 1000, "q": 0.7 } },
+      { "wave": "sawtooth", "freq": 196, "freqEnd": 120, "dur": 1.2, "gain": 0.16, "attack": 0.02, "delay": 0.6, "filter": { "type": "lowpass", "freq": 800, "q": 0.7 } }
+    ]
+  },
+  "windup": {
+    "rusher": [
+      { "wave": "sawtooth", "freq": 140, "freqEnd": 420, "dur": 0.4, "gain": 0.1, "attack": 0.3, "stretch": true, "filter": { "type": "lowpass", "freq": 1400, "q": 1 } }
+    ],
+    "shooter": [
+      { "wave": "sine", "freq": 640, "freqEnd": 1500, "dur": 0.4, "gain": 0.09, "attack": 0.3, "stretch": true },
+      { "wave": "triangle", "freq": 1280, "freqEnd": 3000, "dur": 0.4, "gain": 0.04, "attack": 0.3, "stretch": true }
+    ],
+    "jammer": [
+      { "wave": "square", "freq": 330, "freqEnd": 310, "dur": 0.4, "gain": 0.06, "attack": 0.1, "stretch": true, "filter": { "type": "bandpass", "freq": 700, "q": 3 } },
+      { "wave": "noise", "freq": 1400, "freqEnd": 2600, "dur": 0.4, "gain": 0.1, "attack": 0.2, "stretch": true, "filter": { "type": "bandpass", "q": 4 } }
+    ],
+    "elite": [
+      { "wave": "sawtooth", "freq": 70, "freqEnd": 280, "dur": 0.4, "gain": 0.13, "attack": 0.32, "stretch": true, "filter": { "type": "lowpass", "freq": 900, "q": 1.2 } },
+      { "wave": "square", "freq": 140, "freqEnd": 560, "dur": 0.4, "gain": 0.05, "attack": 0.32, "stretch": true, "filter": { "type": "lowpass", "freq": 1200, "q": 1 } }
+    ]
+  },
+  "drone": { "freq": 55, "detune": 1.5, "wobbleHz": 4, "wobbleDepth": 0.5, "cutoff": 260, "gain": 0.16, "fadeIn": 0.4, "fadeOut": 0.3 },
+  "alarm": { "freq": 440, "freqHigh": 560, "pulseHz": 2.5, "cutoff": 1800, "gain": 0.07, "fadeIn": 0.15, "fadeOut": 0.25 }
+}
