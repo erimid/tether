@@ -1,0 +1,19 @@
+{
+  "max": 100,
+  "regen": 6,
+  "low": {
+    "threshold": 25,
+    "restoreAt": 35
+  },
+  "pullAway": {
+    "drainPerSec": 8,
+    "duration": 10
+  },
+  "penalties": {
+    "drift": {
+      "inputLag": 0.08,
+      "wobble": 0.15,
+      "wobbleHz": 0.25
+    }
+  }
+}
