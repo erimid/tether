@@ -1,6 +1,7 @@
 // Player movement, dash, collision with the arena and pillars, and health.
-import type { Content, GameEvent, GameState, InputFrame, Vec2 } from './types';
+import type { Content, GameEvent, GameState, HitSource, InputFrame, Vec2 } from './types';
 import { addDepth, tierMods } from './link';
+import { relicCounter, relicTryGuard } from './relic';
 
 function len(v: Vec2): number {
   return Math.hypot(v.x, v.z);
@@ -153,17 +154,29 @@ export function movePlayer(s: GameState, input: InputFrame, dt: number, c: Conte
 }
 
 /**
- * Deals damage to the player unless invulnerable or in god mode. The link
- * tier's `damageTaken` scales it first (Tier 2 takes 25% less); `playerHurt`
+ * Deals damage to the player from `source` (the attacker or bolt position, and
+ * the attacker's id when known). Nothing happens while invulnerable or at 0 HP.
+ * Then the relic gets its chance to block the hit (relicTryGuard: its events
+ * come back instead, and no HP is lost); this comes before god mode, so god
+ * mode still shows the guard. Otherwise, unless in god mode, the link tier's
+ * `damageTaken` scales the damage (Tier 2 takes 25% less); `playerHurt`
  * reports the damage actually taken. HP never goes below 0. Damage taken pulls
  * the link's depth down by `loss.perDamage` per point actually taken (plus any
- * tier events that causes, after `playerHurt`).
+ * tier events that causes, after `playerHurt`); then, if the relic is still
+ * active and its counter ready, it strikes back (relicCounter).
  */
-export function hurtPlayer(s: GameState, damage: number, c: Content): GameEvent[] {
+export function hurtPlayer(s: GameState, damage: number, source: HitSource | undefined, c: Content): GameEvent[] {
   const p = s.player;
-  if (damage <= 0 || p.invuln > 0 || s.settings.godMode || p.hp <= 0) return [];
+  if (damage <= 0 || p.invuln > 0 || p.hp <= 0) return [];
+  const guarded = relicTryGuard(s, damage, source, c);
+  if (guarded) return guarded;
+  if (s.settings.godMode) return [];
   const taken = damage * tierMods(s, c).damageTaken;
   if (taken <= 0) return [];
   p.hp = Math.max(0, p.hp - taken);
-  return [{ type: 'playerHurt', damage: taken }, ...addDepth(s, -c.link.loss.perDamage * taken, c)];
+  return [
+    { type: 'playerHurt', damage: taken },
+    ...addDepth(s, -c.link.loss.perDamage * taken, c),
+    ...relicCounter(s, source?.enemyId, c),
+  ];
 }
