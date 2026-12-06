@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { loadContent } from '../../src/content/index';
+import { fixedNumbers } from './fixedNumbers';
 import { createState, restart, step } from '../../src/rules/step';
 import { addDepth, depthFromEvents, jamAt, startPullAway, tierMods, tierOf, updateLink } from '../../src/rules/link';
 import { hurtPlayer } from '../../src/rules/movement';
@@ -7,7 +8,8 @@ import { spawnEnemy, updateEnemies } from '../../src/rules/enemies';
 import { advance, MAX_FRAME, STEP } from '../../src/loop';
 import type { GameEvent, GameState, InputFrame } from '../../src/rules/types';
 
-const content = loadContent();
+const shipped = loadContent();
+const content = fixedNumbers(loadContent());
 const DT = 1 / 60;
 const idle: InputFrame = { move: { x: 0, z: 0 }, aim: { x: 9, z: 6 }, attack: false, dash: false, phase: false };
 
@@ -36,13 +38,13 @@ const count = (events: GameEvent[], type: GameEvent['type']) => events.filter((e
 
 describe('link content', () => {
   it('link.json has the starting values', () => {
-    expect(content.link).toEqual({
+    expect(shipped.link).toEqual({
       max: 100,
       baseline: 20,
-      tiers: [33, 66, 90],
+      tiers: [30, 60, 90],
       gain: { hit: 2, finisher: 4, kill: 5, phaseKill: 6, closeDodge: 10 },
-      loss: { perDamage: 0.6, jammerPerSec: 10 },
-      settleTowardBaselinePerSec: 3,
+      loss: { perDamage: 5, jammerPerSec: 12 },
+      settleTowardBaselinePerSec: 32,
       pullAway: { duration: 10, sinkPerSec: 4, cap: 50 },
       tierMods: [
         { moveSpeed: 1.0, attackSpeed: 1.0, damageTaken: 1.0, regenPerSec: 0, finisherDamage: 1.0 },
@@ -53,7 +55,7 @@ describe('link content', () => {
       tierNames: ['', 'Synced', 'Deep', 'Resonant'],
       phaseMinTier: 2,
       closeDodgeWindow: 0.15,
-      relic: { guardCooldown: [6, 3], counterCooldown: [4, 2], counterDamage: 20, counterRange: 2.2 },
+      relic: { guardCooldown: [8, 5], counterCooldown: [5, 3], counterDamage: 20, counterRange: 2.2 },
     });
   });
 

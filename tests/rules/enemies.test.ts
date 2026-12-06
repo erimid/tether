@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { loadContent } from '../../src/content/index';
+import { fixedNumbers } from './fixedNumbers';
 import { createState, step } from '../../src/rules/step';
 import { updateEnemies, updateProjectiles, spawnEnemy, steerAroundPillars } from '../../src/rules/enemies';
 import { updateWeapons } from '../../src/rules/weapons';
 import type { Enemy, EnemyKind, GameEvent, GameState, InputFrame, Vec2 } from '../../src/rules/types';
 
-const content = loadContent();
+const shipped = loadContent();
+const content = fixedNumbers(loadContent());
 const DT = 1 / 60;
 const EPS = 1e-6;
 
@@ -49,8 +51,8 @@ const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
 
 describe('enemies content', () => {
   it('enemies.json has the starting values', () => {
-    const k = content.enemies.kinds;
-    expect(content.enemies.spawnDuration).toBe(0.8);
+    const k = shipped.enemies.kinds;
+    expect(shipped.enemies.spawnDuration).toBe(0.8);
     expect(k.rusher).toMatchObject({ hp: 30, speed: 4.5, knockbackTaken: 1 });
     expect(k.rusher.lunge).toMatchObject({ triggerRange: 2.2, windup: 0.5, distance: 3, damage: 8, recover: 0.6 });
     expect(k.shooter).toMatchObject({ hp: 25, speed: 3, keepAway: { min: 5, max: 7 } });
@@ -60,8 +62,8 @@ describe('enemies content', () => {
     expect(k.jammer.jam!.radius).toBeGreaterThan(k.jammer.keepAway!.max);
     expect(k.jammer.lunge).toBeUndefined();
     expect(k.jammer.bolt).toBeUndefined();
-    expect(k.elite).toMatchObject({ hp: 300, speed: 3.5, knockbackTaken: 0.3, jam: { radius: 3.5 } });
-    expect(k.elite.lunge).toMatchObject({ windup: 0.6, damage: 20 });
+    expect(k.elite).toMatchObject({ hp: 340, speed: 3.5, knockbackTaken: 0.3, jam: { radius: 3.5 } });
+    expect(k.elite.lunge).toMatchObject({ windup: 0.6, damage: 24 });
   });
 
   it('loadContent names enemies.json and the missing field', () => {

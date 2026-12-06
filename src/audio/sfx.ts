@@ -14,7 +14,7 @@ export interface Sfx {
   /** Creates the AudioContext (first click or key press only). Safe to call twice. */
   unlock(): void;
   /** Plays the sounds for one frame's worth of events, and starts or stops the loops. */
-  handle(events: readonly GameEvent[]): void;
+  handle(events: readonly GameEvent[], quietTiers?: boolean): void;
   /** While paused the whole sound engine is suspended (loops included). */
   setPaused(paused: boolean): void;
   /** Master volume 0-1 (the slider value). */
@@ -96,13 +96,13 @@ export function soundFor(e: GameEvent): SoundName | null {
 /**
  * The tier tone for a batch of events: only the last tier change sounds (a jump
  * across several tiers in one step plays the tone of where it ended). `index`
- * picks from audio.json `tierUp` (reached tier 1-3) or `tierDown` (fell to tier 0-2). Pure.
+ * picks from audio.json `tierUp` (reached tier 1-3) or `tierDown` (fell to tier 0-2). `quietDowns` skips falls (the between-wave settle). Pure.
  */
-export function tierTone(events: readonly GameEvent[]): { up: boolean; index: number } | null {
+export function tierTone(events: readonly GameEvent[], quietDowns = false): { up: boolean; index: number } | null {
   let tone: { up: boolean; index: number } | null = null;
   for (const e of events) {
     if (e.type === 'tierUp') tone = { up: true, index: e.tier - 1 };
-    else if (e.type === 'tierDown') tone = { up: false, index: e.tier };
+    else if (e.type === 'tierDown' && !quietDowns) tone = { up: false, index: e.tier };
   }
   return tone;
 }
@@ -312,7 +312,7 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
       else resumeIfNeeded();
     },
     stopLoops,
-    handle(events) {
+    handle(events, quietTiers = false) {
       if (!ctx) return;
       // Loop state is kept in sync even while paused (the context is suspended, so
       // a loop started or stopped here takes effect audibly on resume).
@@ -348,7 +348,7 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
         play(cfg.sounds[name], { sting });
       }
       // tier beat: a rising tone (one pitch per tier) or its gentler falling version, at exact pitch
-      const tone = tierTone(events);
+      const tone = tierTone(events, quietTiers);
       if (tone) {
         const layers = (tone.up ? cfg.tierUp : cfg.tierDown)[tone.index];
         if (layers) play(layers, { sting: true });

@@ -1,10 +1,10 @@
 {
   "max": 100,
   "baseline": 20,
-  "tiers": [33, 66, 90],
+  "tiers": [30, 60, 90],
   "gain": { "hit": 2, "finisher": 4, "kill": 5, "phaseKill": 6, "closeDodge": 10 },
-  "loss": { "perDamage": 0.6, "jammerPerSec": 10 },
-  "settleTowardBaselinePerSec": 3,
+  "loss": { "perDamage": 5, "jammerPerSec": 12 },
+  "settleTowardBaselinePerSec": 32,
   "pullAway": { "duration": 10, "sinkPerSec": 4, "cap": 50 },
   "tierMods": [
     { "moveSpeed": 1.0, "attackSpeed": 1.0, "damageTaken": 1.0, "regenPerSec": 0, "finisherDamage": 1.0 },
@@ -15,5 +15,5 @@
   "tierNames": ["", "Synced", "Deep", "Resonant"],
   "phaseMinTier": 2,
   "closeDodgeWindow": 0.15,
-  "relic": { "guardCooldown": [6, 3], "counterCooldown": [4, 2], "counterDamage": 20, "counterRange": 2.2 }
+  "relic": { "guardCooldown": [8, 5], "counterCooldown": [5, 3], "counterDamage": 20, "counterRange": 2.2 }
 }

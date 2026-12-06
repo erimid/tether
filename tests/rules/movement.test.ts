@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { loadContent } from '../../src/content/index';
+import { fixedNumbers } from './fixedNumbers';
 import { createState, step } from '../../src/rules/step';
 import { movePlayer, hurtPlayer } from '../../src/rules/movement';
 import type { GameState, InputFrame, Vec2 } from '../../src/rules/types';
 
-const content = loadContent();
+const content = fixedNumbers(loadContent());
 const DT = 1 / 60;
 
 function input(move: Vec2 = { x: 0, z: 0 }, extra: Partial<InputFrame> = {}): InputFrame {

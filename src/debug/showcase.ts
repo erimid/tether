@@ -15,7 +15,7 @@
 // - `&fxHold=<seconds>`: after a freeze the effects play on this long (0.07 by
 //   default) and then hold too, so the shot catches them mid-flight.
 // - `?showcase=encounter4`: instead of one of each kind, the real encounter 4
-//   (2 jammers, 2 rushers, 3 shooters) spawns through the encounter rules, for
+//   (its opening group) spawns through the encounter rules, for
 //   the fight-readability screenshots (Task 8).
 // - `?showcase=pullaway`: the ship starts pulling away at once.
 // - `&hp=<n>&link=<n>`: start with that HP and link depth (a representative mid-fight HUD).

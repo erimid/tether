@@ -136,17 +136,20 @@ export const STEADY_EDGE = 0.6;
  * The relic's counter-strike sends `hit` / `enemyDied` marked `relic`. Those get
  * none of the player's feel (no hit-stop, no hit or kill shake): the relic has a
  * small knock of its own, from `relicGuard` and `relicCounter`.
- * A close dodge holds the view for a blink (`dodge`): visual only, as every hit-stop is.
+ * A close dodge holds the WORLD for a blink (`worldHold` seconds: enemies and
+ * bolts keep their pose, the replica keeps moving) and sets `dodge`. It is not a
+ * hit-stop: freezing the replica mid-dodge reads as input lag.
  */
 export function feelFromEvents(
   events: readonly GameEvent[],
   carry: { heavy: boolean },
   fx: Pick<FxContent, 'hitStop' | 'shake' | 'closeDodge' | 'relic'>,
-): { hitStop: number; trauma: number; hurt: boolean; dodge: boolean } {
+): { hitStop: number; trauma: number; hurt: boolean; dodge: boolean; worldHold: number } {
   let hitStop = 0;
   let trauma = 0;
   let hurt = false;
   let dodge = false;
+  let worldHold = 0;
   for (const ev of events) {
     switch (ev.type) {
       case 'swing':
@@ -176,10 +179,10 @@ export function feelFromEvents(
         trauma = Math.max(trauma, fx.relic.counter.shake);
         break;
       case 'closeDodge':
-        hitStop = Math.max(hitStop, fx.closeDodge.hold);
+        worldHold = Math.max(worldHold, fx.closeDodge.hold);
         dodge = true;
         break;
     }
   }
-  return { hitStop, trauma, hurt, dodge };
+  return { hitStop, trauma, hurt, dodge, worldHold };
 }

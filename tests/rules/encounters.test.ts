@@ -54,7 +54,7 @@ const EXPECTED: EnemyKind[][] = [
   ['rusher', 'rusher', 'rusher'],
   ['rusher', 'rusher', 'shooter'],
   ['jammer', 'rusher', 'rusher'],
-  ['jammer', 'rusher', 'rusher', 'rusher', 'shooter', 'shooter'],
+  ['jammer', 'rusher', 'rusher', 'rusher', 'shooter', 'shooter', 'shooter'],
   ['elite', 'rusher', 'rusher'],
 ];
 

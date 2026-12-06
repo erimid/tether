@@ -1,6 +1,7 @@
 // Tier effects (link.json tierMods) and close dodges.
 import { describe, it, expect } from 'vitest';
 import { loadContent } from '../../src/content/index';
+import { fixedNumbers } from './fixedNumbers';
 import { createState, step } from '../../src/rules/step';
 import { addDepth, updateLink } from '../../src/rules/link';
 import { hurtPlayer, movePlayer } from '../../src/rules/movement';
@@ -8,7 +9,7 @@ import { updateWeapons } from '../../src/rules/weapons';
 import { spawnEnemy, threatsTo } from '../../src/rules/enemies';
 import type { Enemy, GameEvent, GameState, InputFrame, Vec2 } from '../../src/rules/types';
 
-const content = loadContent();
+const content = fixedNumbers(loadContent());
 const DT = 1 / 60;
 
 function input(extra: Partial<InputFrame> = {}): InputFrame {

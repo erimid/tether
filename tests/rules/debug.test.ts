@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { loadContent } from '../../src/content/index';
+import { fixedNumbers } from './fixedNumbers';
 import { createState, step } from '../../src/rules/step';
 import { debugJumpTo, debugKillAll, debugSetDepth, debugSetHp, debugSpawn, syncTuning } from '../../src/rules/debug';
 import { startPullAway } from '../../src/rules/link';
@@ -9,7 +10,7 @@ const idle: InputFrame = { move: { x: 0, z: 0 }, aim: { x: 0, z: 0 }, attack: fa
 
 describe('debug actions', () => {
   it('spawns inside the arena and clear of pillars', () => {
-    const c = loadContent();
+    const c = fixedNumbers(loadContent());
     const s = createState(c);
     debugSpawn(s, 'elite', { x: -5, z: 999 }, c);
     const pl = s.arena.pillars[0];
@@ -24,7 +25,7 @@ describe('debug actions', () => {
   });
 
   it('kill all emits enemyDied for each live enemy and the encounter then clears', () => {
-    const c = loadContent();
+    const c = fixedNumbers(loadContent());
     const s = createState(c);
     for (let i = 0; i < 200 && s.encounter.status !== 'fighting'; i++) step(s, idle, 1 / 60, c);
     expect(s.enemies.length).toBeGreaterThan(0);
@@ -38,7 +39,7 @@ describe('debug actions', () => {
   });
 
   it('jump to encounter N spawns it on the next step, even after a defeat', () => {
-    const c = loadContent();
+    const c = fixedNumbers(loadContent());
     const s = createState(c);
     s.player.hp = 0;
     step(s, idle, 1 / 60, c);
@@ -52,7 +53,7 @@ describe('debug actions', () => {
   });
 
   it('HP and depth sliders clamp; the depth slider returns tier events', () => {
-    const c = loadContent();
+    const c = fixedNumbers(loadContent());
     const s = createState(c);
     debugSetHp(s, 9999);
     expect(s.player.hp).toBe(s.player.maxHp);
@@ -69,7 +70,7 @@ describe('debug actions', () => {
   });
 
   it('a debug jump puts the link back at the baseline, tier 0, with no pull-away', () => {
-    const c = loadContent();
+    const c = fixedNumbers(loadContent());
     const s = createState(c);
     debugSetDepth(s, 95, c);
     startPullAway(s, 10);
@@ -79,7 +80,7 @@ describe('debug actions', () => {
   });
 
   it('tuning link.max and the tier thresholds applies at once (depth clamped, tier follows)', () => {
-    const c = loadContent();
+    const c = fixedNumbers(loadContent());
     const s = createState(c);
     debugSetDepth(s, 80, c);
     expect(s.link.tier).toBe(2);

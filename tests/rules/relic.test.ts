@@ -1,16 +1,18 @@
 // The relic at Tier 3 (Resonant): guard (blocks a hit) and counter-strike.
 import { describe, it, expect } from 'vitest';
 import { loadContent } from '../../src/content/index';
+import { fixedNumbers } from './fixedNumbers';
 import { createState, restart, step } from '../../src/rules/step';
 import { addDepth, startPullAway } from '../../src/rules/link';
 import { hurtPlayer } from '../../src/rules/movement';
 import { spawnEnemy } from '../../src/rules/enemies';
-import { relicCooldowns, relicTryGuard, updateRelic } from '../../src/rules/relic';
+import { relicActive, relicCooldowns, relicTryGuard, updateRelic } from '../../src/rules/relic';
+import { damageEnemy } from '../../src/rules/weapons';
 import { updateEncounters } from '../../src/rules/encounters';
 import { debugForceRelic, debugJumpTo } from '../../src/rules/debug';
 import type { Enemy, EnemyKind, GameEvent, GameState, InputFrame, Vec2 } from '../../src/rules/types';
 
-const content = loadContent();
+const content = fixedNumbers(loadContent());
 const DT = 1 / 60;
 
 /** The player at (8, 6) facing +x (aim far to the right), in a fight, link at `depth`. */
@@ -40,6 +42,7 @@ function enemyAt(s: GameState, pos: Vec2, kind: EnemyKind = 'rusher', hp = 1000)
 const BEHIND = { pos: { x: 7, z: 6 } };
 const FRONT = { pos: { x: 9, z: 6 } };
 const of = (ev: GameEvent[], type: GameEvent['type']) => ev.filter((e) => e.type === type);
+const tierSteps = (ev: GameEvent[], type: 'tierUp' | 'tierDown') => ev.flatMap((e) => (e.type === type ? [e.tier] : []));
 
 describe('relic cooldowns', () => {
   it('interpolate from [at 90] to [at 100]', () => {
@@ -318,6 +321,60 @@ describe('relic limits', () => {
     expect(t.link.tier).toBe(1);
     expect(of(pe, 'relicCounter')).toHaveLength(0);
     expect(of(hurtPlayer(t, 10, BEHIND, content), 'relicGuard')).toHaveLength(0);
+  });
+
+  it('a ship pull-away at Tier 3 with a jammer nearby: capped, never below 0, no guard below Tier 3, and it all comes back', () => {
+    const s = fight(100);
+    s.encounter.reinforced = 99; // no other enemies arrive
+    const jam = enemyAt(s, { x: 12, z: 6 }, 'jammer');
+    s.relic.counterCd = 999; // only the guard is under test: keep the jammer alive
+    expect(relicActive(s)).toBe(true);
+    startPullAway(s, content.link.pullAway.duration);
+
+    // the first step: depth is cut to the cap (and sinks from there), so Tier 3 is gone
+    const first = step(s, input(), DT, content);
+    expect(tierSteps(first, 'tierDown')).toEqual([2, 1]);
+    expect(s.link.depth).toBeLessThanOrEqual(content.link.pullAway.cap);
+    expect(relicActive(s)).toBe(false);
+
+    // all through the pull-away: at most the cap, never below 0, and hits from behind are not guarded
+    let lowest = s.link.depth;
+    let guards = 0;
+    let hurts = 0;
+    const events: GameEvent[] = [];
+    for (let t = DT; s.link.pullAway > 0; t += DT) {
+      events.push(...step(s, input(), DT, content));
+      expect(s.link.depth).toBeGreaterThanOrEqual(0);
+      expect(s.link.depth).toBeLessThanOrEqual(content.link.pullAway.cap);
+      lowest = Math.min(lowest, s.link.depth);
+      if (Math.round(t / DT) % 60 === 0) {
+        const hit = hurtPlayer(s, 1, BEHIND, content);
+        guards += of(hit, 'relicGuard').length;
+        hurts += of(hit, 'playerHurt').length;
+        expect(s.link.depth).toBeGreaterThanOrEqual(0);
+      }
+    }
+    expect(lowest).toBe(0); // the jammer (10/s) and the sinking (4/s) take it all the way down, and it stops there
+    expect(guards).toBe(0);
+    expect(hurts).toBeGreaterThan(5);
+    expect(of(events, 'relicGuard')).toHaveLength(0);
+    expect(of(events, 'pullAwayEnd')).toHaveLength(1);
+    expect(s.link.pullAway).toBe(0);
+    expect(s.link.tier).toBe(0);
+
+    // afterwards: with the jammer dead the cap is gone, depth climbs past it to Tier 3, and the relic guards again
+    damageEnemy(s, jam.id, 99999, jam.pos);
+    step(s, input(), DT, content);
+    const up = addDepth(s, 100, content);
+    expect(tierSteps(up, 'tierUp')).toEqual([1, 2, 3]);
+    expect(s.link.depth).toBe(100);
+    step(s, input(), DT, content);
+    expect(s.link.depth).toBeGreaterThan(content.link.pullAway.cap); // no cap, no jammer, no sinking
+    expect(s.link.tier).toBe(3);
+    s.relic.guardCd = 0;
+    const hp = s.player.hp;
+    expect(of(hurtPlayer(s, 10, BEHIND, content), 'relicGuard')).toHaveLength(1);
+    expect(s.player.hp).toBe(hp);
   });
 
   it('restart clears cooldowns and forced', () => {

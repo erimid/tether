@@ -114,7 +114,11 @@ export interface ActorLayer {
    * and only the flashes are refreshed.
    */
   /** `calm`: the "reduce flashing" setting; wind-up glows hold steady instead of pulsing. */
-  update(s: GameState, alpha: number, dt?: number, frozen?: boolean, calm?: boolean): void;
+  /**
+   * `holdWorld`: a close dodge's beat. Enemies and bolts hold the pose they had;
+   * the replica keeps moving, so the player's own response is never frozen.
+   */
+  update(s: GameState, alpha: number, dt?: number, frozen?: boolean, calm?: boolean, holdWorld?: boolean): void;
   /** Where an enemy is drawn this frame (interpolated), or undefined if it has no view. */
   enemyPosition(id: number): THREE.Vector3 | undefined;
   /** Where the replica is drawn this frame (interpolated). */
@@ -203,14 +207,35 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   playerGlow.position.y = 0.014;
   playerGlow.renderOrder = 1;
   player.add(playerGlow);
+  // one thin ring on the deck per tier reached (1 Synced, 2 Deep, 3 Resonant): the
+  // tiers can be counted at a glance, with no colour needed
+  const tierRings = fx.depthGlow.rings.radius.map((r) => {
+    const geo = g(new THREE.RingGeometry(r - fx.depthGlow.rings.width / 2, r + fx.depthGlow.rings.width / 2, 48));
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      color: fx.relic.hue,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = 0.02;
+    mesh.renderOrder = 2;
+    mesh.visible = false;
+    player.add(mesh);
+    return { mesh, mat, on: 0 };
+  });
   // the replica's own materials: their emissive is its white flash when hurt
   const playerMats = [kit.toonUnique(PALETTE.replica), kit.toonUnique('#3a5a90')];
   part(playerBody, capsuleGeo, playerMats[0], 0, 0.52, 0);
   part(playerBody, headGeo, playerMats[1], 0, 1.26, 0);
   let hurtFlash = 0;
-  glowPart(playerBody, visorGeo, kit.glow(PALETTE.violet), 0.2, 1.28, 0);
+  // the replica's own lights (visor, blade edge) are the player's colour, not the relic's violet
+  glowPart(playerBody, visorGeo, kit.glow(fx.player.hue), 0.2, 1.28, 0);
   const blade = part(playerBody, bladeGeo, kit.toon(PALETTE.steel), 0.22, 0.62, 0.34, 0.015);
-  const bladeEdge = glowPart(blade, g(new THREE.BoxGeometry(0.46, 0.015, 0.07)), kit.glow(PALETTE.violet), 0.02, 0.03, 0);
+  const bladeEdge = glowPart(blade, g(new THREE.BoxGeometry(0.46, 0.015, 0.07)), kit.glow(fx.player.hue), 0.02, 0.03, 0);
   void bladeEdge;
   const dg = fx.depthGlow;
   const relicHue = new THREE.Color(fx.relic.hue);
@@ -260,7 +285,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   const paintPlayer = (): void => {
     // violet from inside at depth, a pale sheen after a close dodge, white when hurt
     playerEmissive.copy(relicHue).multiplyScalar(glow.body);
-    playerEmissive.lerp(dodgeHue, Math.min(1, shimmer * fx.closeDodge.sheen));
+    playerEmissive.lerp(dodgeHue, Math.min(1, shimmer * fx.closeDodge.sheen * (calmNow ? fx.closeDodge.calmScale : 1)));
     playerEmissive.r += 0.85 * hurtFlash;
     playerEmissive.g += 0.85 * hurtFlash;
     playerEmissive.b += 0.85 * hurtFlash;
@@ -651,7 +676,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
     },
     enemyPosition: (id) => views.get(id)?.root.position,
     playerPosition: () => player.position,
-    update(s, alpha, dt = 0, frozen = false, calm = false) {
+    update(s, alpha, dt = 0, frozen = false, calm = false, holdWorld = false) {
       calmNow = calm;
       if (frozen) return; // hit-stop: every pose holds; flashes were set by applyEvents
       const t = s.time;
@@ -676,11 +701,16 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       const calmK = calm ? fx.tierPulse.calmScale : 1;
       const up = Math.max(0, tierKick);
       const down = Math.max(0, -tierKick);
-      rim.uniforms.uStrength.value = Math.max(0, glow.rim * (1 - 0.5 * down) + fx.tierPulse.kick * up * up * calmK);
-      rimColor.set(PALETTE.violet).lerp(dodgeHue, shimmer);
+      rim.uniforms.uStrength.value = Math.max(0, glow.rim * (1 - fx.tierPulse.dip * down) + fx.tierPulse.kick * up * up * calmK);
+      rimColor.set(PALETTE.violet).lerp(dodgeHue, shimmer * (calm ? fx.closeDodge.calmScale : 1));
       seams.uniforms.uStrength.value = glow.bleed * breathe;
       seams.uniforms.uTime.value = seamTime;
-      playerGlowMat.opacity = Math.min(1, glow.floor * (1 + 0.5 * up * calmK));
+      playerGlowMat.opacity = Math.min(1, glow.floor * (1 + fx.tierPulse.floorBoost * up * calmK));
+      tierRings.forEach((ring, i) => {
+        ring.on += ((tier > i ? 1 : 0) - ring.on) * k;
+        ring.mat.opacity = dg.rings.opacity * ring.on * (i === 2 ? breathe : 1);
+        ring.mesh.visible = ring.on > 0.01;
+      });
       playerGlow.scale.setScalar(glow.floorSize);
       paintPlayer();
 
@@ -698,7 +728,17 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
         playerBody.position.y = Math.sin(t * 3) * 0.02;
       }
       // tier-up: a small, quick swell with the pulse
-      playerBody.scale.setScalar(1 + 0.07 * up * up);
+      playerBody.scale.setScalar(1 + fx.tierPulse.swell * up * up);
+
+      // close dodge: the world holds its pose for a blink; flashes still fade. The
+      // interpolator keeps the enemies' last drawn positions, so they catch up smoothly after.
+      if (holdWorld) {
+        for (const v of views.values()) {
+          v.flash = Math.max(0, v.flash - dt / fx.hitFlash.duration);
+          setFlash(v);
+        }
+        return;
+      }
 
       // enemies
       const alive = new Set<number>();
@@ -754,6 +794,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       for (const geo of geoms) geo.dispose();
       rim.dispose();
       seams.dispose();
+      for (const ring of tierRings) ring.mat.dispose();
       xray.dispose();
       playerGlowMat.dispose();
       for (const k of ENEMY_KIND_LIST) {

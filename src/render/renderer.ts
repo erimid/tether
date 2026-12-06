@@ -118,6 +118,8 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   let hurt = 0;
   /** close dodge: 1 right after it, fading (the pale breath round the screen edge) */
   let slow = 0;
+  /** close dodge: seconds the enemies and bolts still hold their pose */
+  let worldHold = 0;
   const basePos = new THREE.Vector3();
   const camRight = new THREE.Vector3();
   const camUp = new THREE.Vector3();
@@ -175,6 +177,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       shake.add(feel.trauma);
       if (feel.hurt) hurt = 1;
       if (feel.dodge) slow = 1;
+      worldHold = Math.max(worldHold, feel.worldHold);
       actors.applyEvents(events);
       fx.handle(events, s);
 
@@ -198,7 +201,11 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       if (pull < 0.01 && !pulling) pull = 0;
       hold?.update(s.time, pull * fxc.pullAway.flickerDepth * (calm ? STEADY_DIP : flickerDip(t)));
 
-      actors.update(s, alpha, dt, frozen, calm);
+      // close dodge: enemies and bolts hold for a blink while the replica moves on
+      // (real time, not the visual clock: a hit-stop in the same moment must not stretch it)
+      const holdWorld = worldHold > 0 && !held;
+      if (!held) worldHold = Math.max(0, worldHold - Math.min(realDt, 0.05));
+      actors.update(s, alpha, dt, frozen, calm, holdWorld);
       // event effects hold with the clock (dt = 0); telegraphs keep following the rules
       fx.update(s, dt, actors.enemyPosition, actors.playerPosition(), calm);
       renderer.render(scene, camera);
@@ -207,7 +214,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       const beat = calm ? STEADY_EDGE : 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * fxc.pullAway.pulseHz * t));
       slow = Math.max(0, slow - dt / fxc.closeDodge.life);
       // calm: a softer hurt flash and a fainter dodge breath
-      overlay?.update(pull * fxc.pullAway.edgeOpacity * beat, hurt * (calm ? 0.35 : 0.8), slow * slow * fxc.closeDodge.edgeOpacity * (calm ? 0.4 : 1));
+      overlay?.update(pull * fxc.pullAway.edgeOpacity * beat, hurt * (calm ? 0.35 : 0.8), slow * slow * fxc.closeDodge.edgeOpacity * (calm ? fxc.closeDodge.calmScale : 1));
     },
     fxTime: () => clock.time,
     viewRect: () => canvas.getBoundingClientRect(),

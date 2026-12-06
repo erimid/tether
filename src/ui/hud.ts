@@ -46,7 +46,7 @@ export function createHud(): Hud {
       </div>
       <div class="meter meter--link" role="meter" aria-label="Link">
         <span class="meter__label">LINK</span>
-        <span class="meter__bar"><i class="meter__fill"></i></span>
+        <span class="meter__bar"><i class="meter__ghost"></i><i class="meter__fill"></i></span>
         <span class="meter__num"></span>
         <span class="meter__tier" aria-live="off"></span>
       </div>
@@ -66,6 +66,7 @@ export function createHud(): Hud {
   const hpDelta = q('.meter__delta');
   const hpMeter = q('.meter--hp');
   const linkFill = q('.meter--link .meter__fill');
+  const linkGhost = q('.meter--link .meter__ghost');
   const linkNum = q('.meter--link .meter__num');
   const linkMeter = q('.meter--link');
   const linkBar = q('.meter--link .meter__bar');
@@ -88,6 +89,7 @@ export function createHud(): Hud {
   /** false until the first update: nothing animates for the state the game starts in */
   let primed = false;
   let shownHp = -1;
+  let shownTier = 0;
   let seenWave = -1;
   let seenSent = 0;
 
@@ -115,6 +117,7 @@ export function createHud(): Hud {
       const depth = Math.max(0, Math.round(s.link.depth));
       set('link', `${depth}/${max}`, () => {
         linkFill.style.width = `${(100 * depth) / max}%`;
+        linkGhost.style.width = `${(100 * depth) / max}%`; // trails behind the fill: what a hit or a jammer just took
         linkBar.style.setProperty('--depth', String(depth / max));
         linkNum.textContent = `${depth}`;
         linkMeter.setAttribute('aria-valuenow', `${depth}`);
@@ -134,8 +137,14 @@ export function createHud(): Hud {
         linkMeter.dataset.tier = String(s.link.tier);
         // nothing is named at Tier 0
         tierName.textContent = c.link.tierNames[s.link.tier] ?? '';
-        if (primed) replay(linkMeter, 'meter--snap'); // one sharp beat on a tier change
-        if (primed && s.link.tier > 0) replay(tierName, 'meter__tier--pop');
+        // going deeper: one sharp beat on the bar and the name pops in. Dropping a
+        // tier: no flash, the bar dims for a moment and the new name settles in.
+        const up = s.link.tier > shownTier;
+        linkMeter.classList.remove('meter--snap', 'meter--drop');
+        tierName.classList.remove('meter__tier--pop', 'meter__tier--fall');
+        if (primed) replay(linkMeter, up ? 'meter--snap' : 'meter--drop');
+        if (primed && s.link.tier > 0) replay(tierName, up ? 'meter__tier--pop' : 'meter__tier--fall');
+        shownTier = s.link.tier;
       });
       const total = c.encounters.list.length;
       set('wave', `${s.encounter.index}/${total}`, () => {

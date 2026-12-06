@@ -160,6 +160,8 @@ function layoutUi(): void {
   app!.style.setProperty('--ui', String(ui));
   // where the view starts, so the debug panel can sit clear of the HUD's top row
   app!.style.setProperty('--view-top', `${r.top - c.top}px`);
+  // wide screens: the debug panel keeps clear of the right-hand side panel (which shows its content then)
+  app!.style.setProperty('--debug-right', `${wide ? Math.max(0, c.right - r.right) : 0}px`);
   Object.assign(hud.el.style, { left: `${r.left - c.left}px`, top: `${r.top - c.top}px`, width: `${r.width}px`, height: `${r.height}px` });
   left!.dataset.wide = String(wide);
   right!.dataset.wide = String(wide);
@@ -217,7 +219,8 @@ startLoop(
     sfx.setPaused(menus.state === 'paused');
     // comms lines wait too, so a line never runs out unread behind the pause menu
     feed.setPaused(menus.state === 'paused');
-    sfx.handle(events);
+    // the between-wave settle drops tiers quietly (the HUD still updates)
+    sfx.handle(events, state.encounter.status === 'intro' || state.encounter.status === 'cleared');
     layoutUi();
     hud.update(state, content);
     panels.update(stats(), getSave().best);

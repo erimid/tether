@@ -25,11 +25,11 @@
       "jam": { "radius": 6.5 }
     },
     "elite": {
-      "hp": 300,
+      "hp": 340,
       "speed": 3.5,
       "radius": 0.7,
       "knockbackTaken": 0.3,
-      "lunge": { "triggerRange": 2.2, "windup": 0.6, "distance": 3, "duration": 0.2, "damage": 20, "recover": 0.6 },
+      "lunge": { "triggerRange": 2.2, "windup": 0.6, "distance": 3, "duration": 0.2, "damage": 24, "recover": 0.6 },
       "jam": { "radius": 3.5 }
     }
   }

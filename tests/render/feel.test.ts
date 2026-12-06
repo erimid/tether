@@ -80,7 +80,7 @@ describe('feelFromEvents', () => {
   });
   it('being hurt shakes but does not stop', () => {
     const f = feelFromEvents([{ type: 'playerHurt', damage: 5 }], { heavy: false }, fx);
-    expect(f).toEqual({ hitStop: 0, trauma: fx.shake.hurt, hurt: true, dodge: false });
+    expect(f).toEqual({ hitStop: 0, trauma: fx.shake.hurt, hurt: true, dodge: false, worldHold: 0 });
   });
   it("the relic's counter-strike never borrows the player's hit-stop or shake", () => {
     const relicHit: GameEvent = { ...hit, relic: true };
@@ -88,7 +88,7 @@ describe('feelFromEvents', () => {
     const counter: GameEvent = { type: 'relicCounter', targetId: 1, from: { x: 0, z: 0 }, to: { x: 1, z: 0 } };
     // even right after the player's heavy swing
     const carry = { heavy: true };
-    expect(feelFromEvents([relicHit, relicKill], carry, fx)).toEqual({ hitStop: 0, trauma: 0, hurt: false, dodge: false });
+    expect(feelFromEvents([relicHit, relicKill], carry, fx)).toEqual({ hitStop: 0, trauma: 0, hurt: false, dodge: false, worldHold: 0 });
     const f = feelFromEvents([counter, relicHit, relicKill], carry, fx);
     expect(f.hitStop).toBe(0);
     expect(f.trauma).toBe(fx.relic.counter.shake);
@@ -98,12 +98,12 @@ describe('feelFromEvents', () => {
   });
   it('a relic guard knocks the view a little, with no stop and no hurt flash', () => {
     const f = feelFromEvents([{ type: 'relicGuard', pos: { x: 0, z: 0 }, from: { x: 1, z: 0 } }], { heavy: false }, fx);
-    expect(f).toEqual({ hitStop: 0, trauma: fx.relic.guard.shake, hurt: false, dodge: false });
+    expect(f).toEqual({ hitStop: 0, trauma: fx.relic.guard.shake, hurt: false, dodge: false, worldHold: 0 });
   });
-  it('a close dodge holds the view for a blink (visual only) and shakes nothing', () => {
+  it('a close dodge holds the world for a blink, with no hit-stop (the replica is never frozen) and no shake', () => {
     const f = feelFromEvents([{ type: 'closeDodge', pos: { x: 0, z: 0 } }], { heavy: false }, fx);
-    expect(f).toEqual({ hitStop: fx.closeDodge.hold, trauma: 0, hurt: false, dodge: true });
-    expect(fx.closeDodge.hold).toBeLessThanOrEqual(0.1);
+    expect(f).toEqual({ hitStop: 0, trauma: 0, hurt: false, dodge: true, worldHold: fx.closeDodge.hold });
+    expect(fx.closeDodge.hold).toBeLessThanOrEqual(0.12);
   });
 });
 

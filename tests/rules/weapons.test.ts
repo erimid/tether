@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { loadContent } from '../../src/content/index';
+import { fixedNumbers } from './fixedNumbers';
 import { createState, step } from '../../src/rules/step';
 import { updateWeapons, damageEnemy } from '../../src/rules/weapons';
 import type { Enemy, GameEvent, GameState, InputFrame, Vec2 } from '../../src/rules/types';
 
-const content = loadContent();
+const shipped = loadContent();
+const content = fixedNumbers(loadContent());
 const DT = 1 / 60;
 
 function input(aim: Vec2, extra: Partial<InputFrame> = {}): InputFrame {
@@ -67,7 +69,7 @@ const hits = (ev: { e: GameEvent }[]) =>
 
 describe('weapons content', () => {
   it('weapons.json has the starting values', () => {
-    expect(content.weapons).toEqual({
+    expect(shipped.weapons).toEqual({
       arcCutter: {
         damage: [10, 10, 18],
         arcDeg: 110,
@@ -77,7 +79,7 @@ describe('weapons content', () => {
         recovery: 0.35,
         finisherKnockback: 1.5,
       },
-      phaseStep: { distance: 5, damage: 30, pathRadius: 0.8, invuln: 0.25, cooldown: 2, minTravel: 1 },
+      phaseStep: { distance: 5, damage: 30, pathRadius: 0.8, invuln: 0.25, cooldown: 5, minTravel: 1 },
     });
   });
 

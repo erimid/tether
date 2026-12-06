@@ -199,6 +199,7 @@ test('no AudioContext before the first gesture; one after, with no console error
 // Debug panel: hidden until Ctrl+Shift+D; spawning at the cursor works; typing
 // in a tuning field never moves the replica; it stays inside a small window.
 test('Ctrl+Shift+D opens the debug panel and a debug spawn works, with no console errors', async ({ page }) => {
+  test.setTimeout(60_000); // the longest smoke test: it waits for two waves to start
   const errors: string[] = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
@@ -242,6 +243,10 @@ test('Ctrl+Shift+D opens the debug panel and a debug spawn works, with no consol
   await page.keyboard.press('Escape'); // stops spawning, does not pause
   await expect(page.getByText('Paused')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Kill all' }).click();
+  // between waves the link settles toward its baseline within a second or two, so
+  // wait for the next wave: in a fight the depth stays where the button puts it
+  await expect(status).toContainText('Wave 2', { timeout: 10_000 });
+  await expect(status).toContainText('fighting', { timeout: 10_000 });
   // a tier button shows that tier's name on the link meter
   await panel.getByRole('button', { name: 'Tier 2', exact: true }).click();
   await expect(page.locator('.meter__tier')).toHaveText('Deep');

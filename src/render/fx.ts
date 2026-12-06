@@ -7,6 +7,9 @@
 //   (as many rings as the new tier) and one dim ring closing in on a tier-down;
 // - close dodge: pale after-images hang where the replica just was (not violet:
 //   the dodge is the player's own doing);
+// - the player's own moves (the slash, the phase-step trail) are drawn in
+//   fx.json `player.hue`, a pale ice blue. Violet is kept for the relic and the
+//   link to it (tier rings), so a violet shape in a fight always means the relic;
 // - the relic acting has shapes nothing else uses, all in the relic's violet:
 //   a cracked SHIELD SHARD curving round the replica on the attacker's side (guard),
 //   a tapering LASH out to the enemy with a DIAMOND burst where it lands
@@ -178,7 +181,7 @@ const SHARD_FRAG = /* glsl */ `
 // to one side as it flies, snaps straight as it lands, then lets go from the body end.
 const LASH_FRAG = /* glsl */ `
   uniform vec3 uColor;
-  uniform float uT, uExtend, uSide, uAlpha;
+  uniform float uT, uExtend, uSide, uAlpha, uCalm;
   varying vec2 vUv;
   void main() {
     float x = vUv.x;
@@ -195,7 +198,8 @@ const LASH_FRAG = /* glsl */ `
     float tail = smoothstep(after * 1.25 - 0.25, after * 1.25, x);
     float fade = 1.0 - after * after;
     float a = (core + 0.4 * halo) * drawn * tail * fade;
-    gl_FragColor = vec4(mix(uColor, vec3(1.0), core * 0.75), a * uAlpha);
+    // "reduce flashing": the lash keeps its shape and colour, without the white-hot core
+    gl_FragColor = vec4(mix(uColor, vec3(1.0), core * 0.75 * (1.0 - 0.8 * uCalm)), a * uAlpha * (1.0 - 0.35 * uCalm));
   }`;
 
 /**
@@ -327,6 +331,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
   for (const k of Object.keys(fx.enemyHues) as EnemyKind[]) hueColor[k] = new THREE.Color(fx.enemyHues[k]);
   const violet = new THREE.Color(PALETTE.violet);
   const relicHue = new THREE.Color(fx.relic.hue);
+  const playerHue = new THREE.Color(fx.player.hue);
   const dodgeHue = new THREE.Color(fx.closeDodge.hue);
   const denyHue = new THREE.Color(PALETTE.steel);
   const kindOf = new Map<number, EnemyKind>();
@@ -390,7 +395,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
     if (!sl) {
       const mat = keep(
         new THREE.ShaderMaterial({
-          uniforms: { uColor: { value: violet.clone() }, uProgress: { value: 0 }, uDir: { value: 1 }, uHeavy: { value: 0 } },
+          uniforms: { uColor: { value: playerHue.clone() }, uProgress: { value: 0 }, uDir: { value: 1 }, uHeavy: { value: 0 } },
           vertexShader: VERT,
           fragmentShader: SLASH_FRAG,
           side: THREE.DoubleSide,
@@ -455,7 +460,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
       const g = new THREE.Group();
       const ghosts: THREE.MeshBasicMaterial[] = [];
       for (let i = 0; i < fx.phaseTrail.ghosts; i++) {
-        const m = keep(new THREE.MeshBasicMaterial({ color: PALETTE.violet, ...additive }));
+        const m = keep(new THREE.MeshBasicMaterial({ color: playerHue, ...additive }));
         const body = new THREE.Mesh(ghostBody, m);
         body.position.y = 0.52;
         const head = new THREE.Mesh(ghostHead, m);
@@ -465,7 +470,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
         g.add(ghost);
         ghosts.push(m);
       }
-      const streak = laneMat(2, violet);
+      const streak = laneMat(2, playerHue);
       const lane = new THREE.Mesh(laneGeo, streak);
       lane.name = 'streak';
       lane.renderOrder = 3;
@@ -529,7 +534,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
   const history: { t: number; x: number; z: number }[] = [];
   const echoes: Echo[] = [];
   const spawnEchoes = (now: Vec2): void => {
-    spawnPulse(dodgeHue, { life: cd.life * 0.7, from: 0.5, to: 1.5, opacity: 0.7, dir: 'out' });
+    spawnPulse(dodgeHue, { life: cd.ring.life, from: cd.ring.from, to: cd.ring.to, opacity: cd.ring.opacity, dir: 'out' });
     let lastX = now.x;
     let lastZ = now.z;
     for (let i = 0; i < cd.echoes; i++) {
@@ -647,7 +652,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
     if (!la) {
       const mat = keep(
         new THREE.ShaderMaterial({
-          uniforms: { uColor: { value: relicHue.clone() }, uT: { value: 0 }, uExtend: { value: rl.counter.extend }, uSide: { value: 1 }, uAlpha: { value: 1 } },
+          uniforms: { uColor: { value: relicHue.clone() }, uT: { value: 0 }, uExtend: { value: rl.counter.extend }, uSide: { value: 1 }, uAlpha: { value: 1 }, uCalm: { value: 0 } },
           vertexShader: VERT,
           fragmentShader: LASH_FRAG,
           side: THREE.DoubleSide,
@@ -768,7 +773,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
             break;
           case 'phaseDenied':
             // the "no": a small grey ring that shuts on the replica
-            spawnPulse(denyHue, { life: tp.denyLife, from: 0.95, to: 0.5, opacity: 0.6, dir: 'in' });
+            spawnPulse(denyHue, { life: tp.denyLife, from: tp.deny.from, to: tp.deny.to, opacity: tp.deny.opacity, dir: 'in' });
             break;
           case 'closeDodge':
             spawnEchoes(ev.pos);
@@ -791,7 +796,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
       }
       const beat = tierBeat as Extract<GameEvent, { type: 'tierUp' | 'tierDown' }> | null;
       if (beat?.type === 'tierUp') tierUpPulse(beat.tier);
-      else if (beat?.type === 'tierDown') tierDownPulse(beat.tier);
+      else if (beat?.type === 'tierDown' && s.encounter.status !== 'intro' && s.encounter.status !== 'cleared') tierDownPulse(beat.tier);
     },
     update(s, dt, enemyPos, playerPos, calm = false) {
       time += dt;
@@ -814,7 +819,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
         sp.sprite.scale.setScalar(sp.size * (0.9 - 0.5 * k));
         (sp.sprite.material as THREE.SpriteMaterial).opacity = (1 - k) * (1 - k) * (sp.relic ? relicK : 1);
         sp.ring.scale.setScalar(sp.size * 0.5 * (0.25 + 0.75 * out));
-        (sp.ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+        (sp.ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k) * (sp.relic ? relicK : 1);
       }
 
       // rings round the replica
@@ -844,7 +849,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
         ec.age += dt;
         const k = Math.min(1, ec.age / ec.life);
         ec.group.visible = k < 1;
-        ec.mat.opacity = ec.opacity * (1 - k) * (calm ? 0.6 : 1);
+        ec.mat.opacity = ec.opacity * (1 - k) * (calm ? cd.calmScale : 1);
       }
 
       // the relic's glyph: above the replica's head, following it
@@ -854,14 +859,14 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
         const show = left > 0;
         glyph.visible = glyphGlow.visible = show;
         // lands with a small overshoot, holds, fades at the end
-        const pop = 1 + 0.6 * Math.pow(Math.max(0, 1 - glyphAge / 0.12), 2);
+        const pop = 1 + rl.glyph.pop * Math.pow(Math.max(0, 1 - glyphAge / rl.glyph.popTime), 2);
         const a = rl.glyph.fade > 0 ? Math.min(1, left / rl.glyph.fade) : 1;
         glyph.position.set(playerPos.x, rl.glyph.height, playerPos.z);
         glyphGlow.position.copy(glyph.position);
         glyph.scale.setScalar(rl.glyph.size * pop);
-        glyphGlow.scale.setScalar(rl.glyph.size * 2.6);
+        glyphGlow.scale.setScalar(rl.glyph.size * rl.glyph.glowScale);
         glyphMat.opacity = Math.max(0, a);
-        glyphGlowMat.opacity = Math.max(0, a) * 0.4 * relicK;
+        glyphGlowMat.opacity = Math.max(0, a) * rl.glyph.glowOpacity * relicK;
       }
 
       // the shield shard: stays between the replica and where the blow came from
@@ -888,6 +893,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
         const k = Math.min(1, la.age / rl.counter.life);
         la.mesh.visible = k < 1;
         la.mat.uniforms.uT.value = k;
+        la.mat.uniforms.uCalm.value = calm ? 1 : 0;
       }
 
       for (const tr of trails) {

@@ -179,8 +179,33 @@
   color: var(--violet);
   text-shadow: 0 0 calc(8px * var(--ui)) #a77bff88;
 }
+.meter--link .meter__ghost {
+  /* what a hit or a jammer just took from the link */
+  background: #d8c6ff;
+  opacity: 0.45;
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1) 0.22s;
+}
 .meter__tier--pop {
-  animation: tier-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
+  animation: tier-pop 0.38s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+/* a tier lost: the new name settles in quietly, no flash */
+.meter__tier--fall {
+  animation: tier-fall 0.5s ease-out;
+}
+@keyframes tier-fall {
+  0% {
+    transform: translateY(calc(-4px * var(--ui)));
+    opacity: 0.2;
+  }
+}
+.meter--drop .meter__bar {
+  animation: meter-drop 0.5s ease-out;
+}
+@keyframes meter-drop {
+  0% {
+    box-shadow: inset 0 0 0 1px #0008, 0 0 0 1px var(--violet-dim);
+    filter: brightness(0.7);
+  }
 }
 @keyframes tier-pop {
   0% {
@@ -195,7 +220,7 @@
 }
 @keyframes meter-snap {
   0% {
-    box-shadow: 0 0 0 2px #fff, 0 0 calc(16px * var(--ui)) #fff;
+    box-shadow: 0 0 0 2px #efe6ff, 0 0 calc(16px * var(--ui)) var(--violet);
   }
 }
 .meter__mark {
@@ -388,6 +413,8 @@
    still change colour and shape, so nothing is lost */
 #app[data-calm='true'] .meter--hp.meter--danger .meter__fill,
 #app[data-calm='true'] .meter--snap .meter__bar,
+#app[data-calm='true'] .meter--drop .meter__bar,
+#app[data-calm='true'] .meter__tier--pop,
 #app[data-calm='true'] .hud__phase--pop,
 #app[data-calm='true'] .btn--pulse {
   animation: none;
@@ -614,6 +641,9 @@ kbd {
   .meter--hp.meter--danger .meter__fill,
   .meter--hit .meter__num,
   .meter--snap .meter__bar,
+  .meter--drop .meter__bar,
+  .meter__tier--pop,
+  .meter__tier--fall,
   .hud__phase--pop,
   .hud__wave--tick .hud__wave-n,
   .menu--title::before,
@@ -974,7 +1004,9 @@ kbd {
   /* below the HUD's top row (the phase-step box stays in view) and above the version badge */
   --debug-top: calc(var(--view-top, 0px) + 62px * var(--ui));
   top: var(--debug-top);
-  right: 8px;
+  /* on a wide screen the right-hand side panel has its own content: the debug
+     panel sits inside the game view's right edge instead of over that panel */
+  right: calc(var(--debug-right, 0px) + 8px);
   width: min(340px, calc(100vw - 16px));
   max-height: calc(100vh - var(--debug-top) - 28px);
   box-sizing: border-box;
