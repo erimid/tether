@@ -39,7 +39,8 @@ This is the anti-clone twist. A meter that rises with good play exists elsewhere
 - A single value **depth, 0–100**. A run (and every restart) starts at a low baseline (proposed 20), so the replica begins only a little better than human.
 - **Gains:** each arc-cutter hit, more for a finisher (hit 3), more for a kill; a **close dodge** (dashing through or out of an attack in its final moments, i.e. while an enemy's attack would have hit) gives a large gain; a kill with phase step also gains.
 - **Losses:** taking damage drops depth in proportion to the damage. **Jammers** pull depth down while you're inside their field (they now "pull you out of the body" instead of draining mana). A **ship pull-away** (debug event, kept) makes depth slowly sink over its duration and caps how deep you can go until it ends.
-- **No passive refill.** Out of combat (between waves) depth eases slowly toward the baseline from either side, so you start each wave from roughly where you were but don't keep a full meter forever. Exact rates are tuning.
+- **No passive refill.** Out of combat (between waves) depth settles toward the baseline from either side between waves, so you don't keep a full meter forever. As shipped, the settle is fast (`settleTowardBaselinePerSec` 32 in `link.json`), so you start each wave close to the baseline rather than where you left off.
+  - **OPEN for Eric's ruling at the playtest:** the fast between-wave settle. The balance sim showed slower settles (3-12 per second) put a competent player in Tier 3 for 57-68% of fight time, against roughly 20% with the shipped fast settle. Eric decides at the playtest whether to keep it fast or slow it down.
 - Shown as the existing link meter, restyled: it fills with the violet relic colour as you go deeper, with the tier marks (below) on it. "LINK UNSTABLE" goes.
 
 ### 4.2 Tiers (what you get)
@@ -47,9 +48,9 @@ Depth is shown as a smooth meter but rewards come in **three tiers**, so changes
 
 | Tier | Depth | Name on HUD (proposed) | What the body gains |
 |---|---|---|---|
-| 0 | 0–32 | (none) | Baseline: today's numbers |
-| 1 | 33–65 | Synced | Faster movement and attacks; damage taken reduced |
-| 2 | 66–89 | Deep | Above, plus health regenerates while you fight; stronger finisher; **phase step available** |
+| 0 | 0–29 | (none) | Baseline: today's numbers |
+| 1 | 30–59 | Synced | Faster movement and attacks; damage taken reduced |
+| 2 | 60–89 | Deep | Above, plus health regenerates while you fight; stronger finisher; **phase step available** |
 | 3 | 90–100 | Resonant | Above, plus **the relic guards you** (§4.3) |
 
 - **Phase step changes:** it no longer spends link. It needs Tier 2 or higher and has its own cooldown. Using it doesn't drop you a tier (pure reward). Below Tier 2 it is refused with the existing "no" cue.

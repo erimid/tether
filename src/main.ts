@@ -219,7 +219,8 @@ startLoop(
     sfx.setPaused(menus.state === 'paused');
     // comms lines wait too, so a line never runs out unread behind the pause menu
     feed.setPaused(menus.state === 'paused');
-    sfx.handle(events);
+    // the between-wave settle drops tiers quietly (the HUD still updates)
+    sfx.handle(events, state.encounter.status === 'intro' || state.encounter.status === 'cleared');
     layoutUi();
     hud.update(state, content);
     panels.update(stats(), getSave().best);

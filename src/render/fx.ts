@@ -796,7 +796,7 @@ export function createFxLayer(kit: MaterialKit, c: Content): FxLayer {
       }
       const beat = tierBeat as Extract<GameEvent, { type: 'tierUp' | 'tierDown' }> | null;
       if (beat?.type === 'tierUp') tierUpPulse(beat.tier);
-      else if (beat?.type === 'tierDown') tierDownPulse(beat.tier);
+      else if (beat?.type === 'tierDown' && s.encounter.status !== 'intro' && s.encounter.status !== 'cleared') tierDownPulse(beat.tier);
     },
     update(s, dt, enemyPos, playerPos, calm = false) {
       time += dt;

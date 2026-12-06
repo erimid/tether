@@ -68,6 +68,9 @@ describe('tierTone', () => {
     expect(tierTone([ev('hit')])).toBeNull();
     expect(tierTone([{ type: 'tierUp', tier: 2 }])).toEqual({ up: true, index: 1 });
     expect(tierTone([{ type: 'tierDown', tier: 0 }])).toEqual({ up: false, index: 0 });
+    // the between-wave settle falls quietly, but rises still sound
+    expect(tierTone([{ type: 'tierDown', tier: 0 }], true)).toBeNull();
+    expect(tierTone([{ type: 'tierUp', tier: 1 }], true)).toEqual({ up: true, index: 0 });
     // a debug jump from tier 0 to 3 crosses three thresholds in one step
     expect(tierTone([{ type: 'tierUp', tier: 1 }, { type: 'tierUp', tier: 2 }, { type: 'tierUp', tier: 3 }])).toEqual({ up: true, index: 2 });
   });
