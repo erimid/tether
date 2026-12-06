@@ -1,7 +1,7 @@
 // The debug panel (Ctrl+Shift+D, hidden until then, on the live site too).
 // Spawn enemies at the cursor, kill all, jump to an encounter, restart, god
 // mode, HP and link depth sliders, link tier buttons, a forced relic guard, the ship pulling away,
-// a frame time readout, and live tuning of link.json, weapons.json and
+// a frame time readout, a replica clip player, and live tuning of link.json, weapons.json and
 // enemies.json (changes apply at once; "Copy tuning JSON" copies the numbers).
 //
 // The panel is marked data-ui, so clicks on it never attack, and key presses
@@ -26,6 +26,10 @@ export interface DebugHooks {
   assisted(): void;
   /** called after a jump to an encounter, so an end screen can be put away */
   jumped(): void;
+  /** the replica model's clip names (empty until it loads) */
+  replicaClips?(): string[];
+  /** plays one of the replica's clips on its whole body */
+  playReplicaClip?(name: string): void;
 }
 
 export interface DebugPanel {
@@ -232,6 +236,10 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
     h.assisted();
     debugForceRelic(s, relic.checked);
   });
+  // the replica's clips, filled in once the model has loaded (see update)
+  const clipSel = el('select', 'debug__input');
+  clipSel.setAttribute('aria-label', 'Replica clip');
+  let clipKey = '';
   const relicLabel = el('label', 'debug__check');
   relicLabel.append(relic, document.createTextNode(' Force relic guard'));
   player.append(
@@ -244,6 +252,13 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
       button('Trigger ship pull-away (10 s)', () => {
         h.assisted();
         h.emit(startPullAway(s, 10));
+      }),
+    ),
+    row(
+      el('span', 'debug__label', 'Replica clip'),
+      clipSel,
+      button('Play', () => {
+        if (clipSel.value) h.playReplicaClip?.(clipSel.value);
       }),
     ),
   );
@@ -421,6 +436,12 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
       const sent = s.encounter.status === 'fighting' ? 1 + Math.min(more, s.encounter.reinforced ?? 0) : 0;
       const st = `Wave ${s.encounter.index + 1}/${c.encounters.list.length} · group ${sent}/${more + 1} · ${s.encounter.status} · Enemies: ${alive}`;
       if (st !== lastOf.status) status.textContent = lastOf.status = st;
+      const clips = h.replicaClips?.() ?? [];
+      if (clips.join() !== clipKey) {
+        clipKey = clips.join();
+        clipSel.replaceChildren(...clips.map((n) => Object.assign(el('option', '', n), { value: n })));
+        clipSel.disabled = clips.length === 0;
+      }
       god.checked = s.settings.godMode;
       relic.checked = s.relic.forced;
       tierBtns.forEach((b, t) => b.classList.toggle('debug__btn--on', s.link.tier === t));

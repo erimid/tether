@@ -11,6 +11,7 @@ import { createMaterialKit, PALETTE } from './materials';
 import { buildHold, type Hold } from './scene';
 import { createActorLayer, type ActorLayer } from './actors';
 import { loadReplica, REPLICA_URL } from './replica/load';
+import { tierMods } from '../rules/link';
 import { boxCorners, createIsoCamera, fitCamera, fitViewport, ndcToFloor } from './camera';
 
 export interface GameRenderer {
@@ -41,6 +42,12 @@ export interface GameRenderer {
    * The title holds "Click to start" until then.
    */
   readonly replicaReady: Promise<void>;
+  /** Restart or debug jump: the replica's clips go back to the spawn clip. */
+  resetReplica(): void;
+  /** The replica's clip names (empty until the model loads, or if it has none), for the debug panel. */
+  replicaClips(): string[];
+  /** Debug: plays one of the replica's clips. */
+  playReplicaClip(name: string): void;
   dispose(): void;
 }
 
@@ -100,6 +107,9 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       viewRect: () => canvas.getBoundingClientRect(),
       screenToFloor: () => null,
       replicaReady: Promise.resolve(),
+      resetReplica() {},
+      replicaClips: () => [],
+      playReplicaClip() {},
       dispose() {
         canvas.remove();
         note.remove();
@@ -117,7 +127,11 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   const kit = createMaterialKit();
   let hold: Hold | null = null;
   let holdKey = '';
-  const actors: ActorLayer = createActorLayer(kit, fxc, () => content.enemies.spawnDuration);
+  const actors: ActorLayer = createActorLayer(kit, fxc, () => content.enemies.spawnDuration, {
+    content: content.replica,
+    attackSpeed: (s) => tierMods(s, content).attackSpeed,
+    runSpeed: (s) => content.player.speed * tierMods(s, content).moveSpeed,
+  });
   const fx: FxLayer = createFxLayer(kit, content);
   scene.add(actors.group, fx.group);
   // the replica model loads while the title shows; play waits for it (replicaReady).
@@ -263,6 +277,9 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       // calm: a softer hurt flash and a fainter dodge breath
       overlay?.update(pull * fxc.pullAway.edgeOpacity * beat, hurt * (calm ? 0.35 : 0.8), slow * slow * fxc.closeDodge.edgeOpacity * (calm ? fxc.closeDodge.calmScale : 1));
     },
+    resetReplica: () => actors.resetReplica(),
+    replicaClips: () => actors.replicaClips(),
+    playReplicaClip: (name) => actors.playReplicaClip(name),
     fxTime: () => clock.time,
     viewRect: () => canvas.getBoundingClientRect(),
     screenToFloor(clientX, clientY) {

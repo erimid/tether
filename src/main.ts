@@ -76,6 +76,7 @@ let said = { move: false, jammer: false, pulled: false };
 
 function restartRun(): void {
   restart(state, content);
+  view.resetReplica();
   run.time = 0;
   run.kills = 0;
   run.assisted = state.settings.godMode;
@@ -117,10 +118,13 @@ const debug = createDebugPanel(app, {
     watchEvents(events);
   },
   restart: restartRun,
+  replicaClips: () => view.replicaClips(),
+  playReplicaClip: (name) => view.playReplicaClip(name),
   assisted: () => {
     run.assisted = true;
   },
   jumped: () => {
+    view.resetReplica();
     // a jump out of a won or lost run puts the end screen away (pause stays paused)
     if (menus.state === 'ended' || menus.state === 'playing') menus.playing();
   },

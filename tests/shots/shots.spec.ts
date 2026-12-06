@@ -431,3 +431,99 @@ test('pause menu at 1024x600 fits', async ({ page }) => {
       });
     }
 }
+
+// Replica animation (replica look, Task 6): six-frame strips of a full combo, a dash
+// and a phase step, the replica alone in the arena at the closer camera. Each frame is
+// its own page load: the sim freezes on the move's event (`freezeOn`, `freezeSkip`)
+// and the visual clock runs on `fxHold` seconds before it holds too, so frame k shows
+// the pose `fxHold` seconds after the move started. Saved as
+// screenshots/replica-anim/<tag>-<move>.png, tag from STRIP_TAG (default `after`).
+{
+  type Tether = { log: { type: string }[] };
+  const TAG = process.env.STRIP_TAG ?? 'after';
+  type Frame = { skip: number; hold: number };
+  const STRIPS: { move: string; event: string; url: string; frames: Frame[]; act: 'hold-attack' | 'dash' | 'phase' }[] = [
+    {
+      move: 'combo',
+      event: 'swing',
+      url: '/?showcase&empty&closer&hp=100',
+      act: 'hold-attack',
+      frames: [
+        { skip: 0, hold: 0.03 },
+        { skip: 0, hold: 0.1 },
+        { skip: 1, hold: 0.03 },
+        { skip: 1, hold: 0.1 },
+        { skip: 2, hold: 0.1 },
+        { skip: 2, hold: 0.3 },
+      ],
+    },
+    {
+      move: 'dash',
+      event: 'dash',
+      url: '/?showcase&empty&closer&hp=100',
+      act: 'dash',
+      frames: [0, 0.03, 0.06, 0.1, 0.14, 0.3].map((hold) => ({ skip: 0, hold })),
+    },
+    {
+      move: 'phase',
+      event: 'phase',
+      url: '/?showcase&empty&closer&hp=100&link=80&holdLink',
+      act: 'phase',
+      frames: [0.02, 0.07, 0.13, 0.2, 0.3, 0.5].map((hold) => ({ skip: 0, hold })),
+    },
+  ];
+  for (const strip of STRIPS) {
+    test(`replica animation strip: ${strip.move}`, async ({ browser }) => {
+      test.setTimeout(240_000);
+      const shots: string[] = [];
+      for (const f of strip.frames) {
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+        const page = await ctx.newPage();
+        const errors: string[] = [];
+        page.on('console', (m) => {
+          if (m.type() === 'error') errors.push(m.text());
+        });
+        page.on('pageerror', (e) => errors.push(e.message));
+        await page.goto(`${strip.url}&freezeOn=${strip.event}&freezeSkip=${f.skip}&fxHold=${f.hold}`);
+        await page.waitForFunction(() => document.body.dataset.replica === 'ready', undefined, { timeout: 30_000 });
+        // past the spawn clip, standing ready
+        await page.waitForTimeout(1500);
+        const c = await viewCentre(page);
+        // everything goes toward the screen's right, into open floor
+        await page.mouse.move(c.x + 300, c.y);
+        await page.waitForTimeout(100);
+        if (strip.act === 'hold-attack') await page.mouse.down();
+        else await page.keyboard.press(strip.act === 'dash' ? 'Space' : 'KeyE');
+        const want = f.skip + 1;
+        const ev = strip.event;
+        await page.waitForFunction(
+          ([e, n]) => (window as unknown as { __tether: Tether }).__tether.log.filter((x) => x.type === e).length >= (n as number),
+          [ev, want] as const,
+          { timeout: 20_000 },
+        );
+        if (strip.act === 'hold-attack') await page.mouse.up();
+        await page.waitForTimeout(f.hold * 1000 + 600);
+        // tight round the replica (it stands just below the view centre; dash and phase travel up-right)
+        const clip = strip.move === 'combo' ? { x: c.x - 110, y: c.y - 15, width: 220, height: 150 } : { x: c.x - 80, y: c.y - 110, width: 380, height: 200 };
+        const png = await page.screenshot({ clip });
+        shots.push(png.toString('base64'));
+        expect(errors).toEqual([]);
+        await ctx.close();
+      }
+      // the six frames side by side, each labelled with its time after the move
+      const ctx = await browser.newContext({ viewport: { width: 2400, height: 600 } });
+      const page = await ctx.newPage();
+      const cells = shots
+        .map(
+          (b, i) =>
+            `<figure><img src="data:image/png;base64,${b}"><figcaption>${strip.event === 'swing' ? `hit ${strip.frames[i].skip + 1} ` : ''}+${strip.frames[i].hold.toFixed(2)} s</figcaption></figure>`,
+        )
+        .join('');
+      await page.setContent(
+        `<style>body{margin:0;background:#0b0e14;color:#c8d2e1;font:16px system-ui}#s{display:flex;gap:4px;padding:4px;width:max-content}figure{margin:0;position:relative}img{display:block;width:380px}figcaption{position:absolute;left:8px;top:6px}</style><div id="s">${cells}</div>`,
+      );
+      await page.locator('#s').screenshot({ path: `screenshots/replica-anim/${TAG}-${strip.move}.png` });
+      await ctx.close();
+    });
+  }
+}
