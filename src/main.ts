@@ -91,6 +91,8 @@ const menus = createMenus(app, {
   onRestart: restartRun,
   onResume: () => input.discardPresses(),
   onVolume: (v) => setVolume(v),
+  // play waits for the replica model's load (it opens on a failure too)
+  ready: view.replicaReady,
 });
 // settings changed (pause menu, debug panel, or a loaded save code): apply them now
 const applyCalm = (): void => {
@@ -139,8 +141,9 @@ document.addEventListener('visibilitychange', () => {
 });
 // Audio only starts on the player's first click or key press (no AudioContext before it).
 menus.onFirstGesture(() => sfx.unlock());
-// The sim does not run behind the title screen; a dev/shots showcase skips the title.
-if (showcase) menus.start();
+// The sim does not run behind the title screen; a dev/shots showcase skips the title,
+// once the replica model's load is over.
+if (showcase) void view.replicaReady.then(() => menus.start());
 
 // Layout of the UI around the view. Wide screens (room beside the 16:9 view) get the
 // comms feed in the left panel; otherwise it is a corner overlay and the stats go

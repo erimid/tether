@@ -30,6 +30,12 @@ export interface GameRenderer {
   viewRect(): DOMRect;
   /** Unprojects a screen point (client px) onto the floor (y = 0). Rule coords, or null. */
   screenToFloor(clientX: number, clientY: number): Vec2 | null;
+  /**
+   * Settles once the replica model's load is over, whether it loaded or failed
+   * (a failure logs console.error and keeps the capsule). It never rejects.
+   * The title holds "Click to start" until then.
+   */
+  readonly replicaReady: Promise<void>;
   dispose(): void;
 }
 
@@ -87,6 +93,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       fxTime: () => 0,
       viewRect: () => canvas.getBoundingClientRect(),
       screenToFloor: () => null,
+      replicaReady: Promise.resolve(),
       dispose() {
         canvas.remove();
         note.remove();
@@ -107,9 +114,10 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   const actors: ActorLayer = createActorLayer(kit, fxc, () => content.enemies.spawnDuration);
   const fx: FxLayer = createFxLayer(kit, content);
   scene.add(actors.group, fx.group);
-  // the replica model loads in the background; the capsule stands in until it has
+  // the replica model loads while the title shows; play waits for it (replicaReady).
+  // On a failure the capsule stays, so the game is still playable.
   let disposed = false;
-  loadReplica(REPLICA_URL)
+  const replicaReady: Promise<void> = loadReplica(REPLICA_URL)
     .then((asset) => {
       if (disposed) return;
       actors.setReplica(asset);
@@ -173,6 +181,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   };
 
   return {
+    replicaReady,
     render(s, alpha, events, ropts) {
       ensureHold(s);
       if (!framed && hold) {

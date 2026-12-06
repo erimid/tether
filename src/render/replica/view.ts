@@ -105,10 +105,12 @@ function aimHalf(half: THREE.Object3D, rest: THREE.Quaternion, partner: THREE.Ob
 /**
  * Keeps every piston joined: each half turns to face its partner's pivot. A
  * half's pivot never moves on its bone, so the order doesn't matter.
+ *
+ * No whole-model matrix update here (this runs every frame): getWorldPosition
+ * and worldToLocal each refresh only their own object's chain of parents,
+ * which is all the maths reads. `_root` stays for callers' clarity.
  */
-export function aimPistons(root: THREE.Object3D, pairs: readonly PistonPair[]): void {
-  if (pairs.length === 0) return;
-  root.updateMatrixWorld(true);
+export function aimPistons(_root: THREE.Object3D, pairs: readonly PistonPair[]): void {
   for (const p of pairs) {
     aimHalf(p.cyl, p.cylRest, p.rod);
     aimHalf(p.rod, p.rodRest, p.cyl);

@@ -203,6 +203,8 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   capsule.name = 'capsule';
   playerBody.add(capsule);
   let replica: ReplicaView | null = null;
+  /** the asset the current replica view owns (see setReplica) */
+  let replicaAsset: ReplicaAsset | null = null;
   player.add(playerBody, blob(1.15));
   // a faint violet pool under the replica, so it is never lost in the dark either
   const playerGlowMat = new THREE.MeshBasicMaterial({
@@ -703,6 +705,12 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
     enemyPosition: (id) => views.get(id)?.root.position,
     playerPosition: () => player.position,
     setReplica(asset) {
+      // Ownership: the view takes the asset over (its scene becomes the view's
+      // root) and frees its geometry and textures when disposed. So a second
+      // call with the same asset would dispose what the new view is about to
+      // use: ignore it. A different asset replaces the old view as before.
+      if (asset === replicaAsset) return;
+      replicaAsset = asset;
       replica?.dispose();
       replica = createReplicaView(asset, kit, fx);
       capsule.removeFromParent();
