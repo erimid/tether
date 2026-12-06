@@ -340,3 +340,7 @@ Look and feel:
 - **A few effect numbers are still in code** (the guard's floor arc and flash, the phase trail's fade).
 
 Code, left for the final review: the same small distance helper exists in two rule files, and the movement, relic and weapons rules import each other in a loop.
+
+### Link rework playtest (Eric, 2026-12-06)
+- "Seems ok so far." Eric asked for a slightly slower between-wave drain: `settleTowardBaselinePerSec` 32 → 20 (about 40 depth lost in a 2 s break instead of 64). Sim (300 runs): competent bot now at Resonant ~39% of fight time (was 23%), reaching it in 4.2 of 5 waves; novice still mostly tier 0-1 (5% at Resonant).
+- Going over the old ~20% Resonant target is accepted: Eric plans more link powers that unlock and can be used at high link later.
