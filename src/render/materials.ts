@@ -133,6 +133,33 @@ export function addOutline(mesh: THREE.Mesh, kit: MaterialKit, thickness = OUTLI
   return hull;
 }
 
+/**
+ * Outline material for meshes that bend (skinned) or aren't box-shaped: drawn on
+ * a back-face copy of the mesh, with every vertex pushed out along its normal in
+ * the vertex shader, after skinning, so the outline follows the pose.
+ * `thickness` is in the mesh's own units (divide a world thickness by the
+ * model's scale). Works for plain meshes too.
+ */
+export function normalOutlineMaterial(thickness: number): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({ color: PALETTE.outline, side: THREE.BackSide });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uOutline = { value: thickness };
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'uniform float uOutline;\nvoid main() {')
+      .replace(
+        '#include <skinning_vertex>',
+        `#include <skinning_vertex>
+        #ifdef USE_SKINNING
+          transformed += normalize( objectNormal ) * uOutline;
+        #else
+          transformed += normalize( normal ) * uOutline;
+        #endif`,
+      );
+  };
+  m.customProgramCacheKey = () => 'normal-outline';
+  return m;
+}
+
 /** Toon mesh with an outline, casting and receiving shadows. */
 export function toonMesh(
   geometry: THREE.BufferGeometry,

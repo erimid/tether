@@ -10,6 +10,7 @@ import { feelFromEvents, flickerDip, Shake, STEADY_DIP, STEADY_EDGE, VisualClock
 import { createMaterialKit, PALETTE } from './materials';
 import { buildHold, type Hold } from './scene';
 import { createActorLayer, type ActorLayer } from './actors';
+import { loadReplica, REPLICA_URL } from './replica/load';
 import { boxCorners, createIsoCamera, fitCamera, fitViewport, ndcToFloor } from './camera';
 
 export interface GameRenderer {
@@ -106,6 +107,18 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   const actors: ActorLayer = createActorLayer(kit, fxc, () => content.enemies.spawnDuration);
   const fx: FxLayer = createFxLayer(kit, content);
   scene.add(actors.group, fx.group);
+  // the replica model loads in the background; the capsule stands in until it has
+  let disposed = false;
+  loadReplica(REPLICA_URL)
+    .then((asset) => {
+      if (disposed) return;
+      actors.setReplica(asset);
+      document.body.dataset.replica = 'ready';
+    })
+    .catch((err: unknown) => {
+      // keeps the capsule, so the game stays playable; the smoke test fails on this
+      console.error('replica failed to load', err);
+    });
   // screen-edge effects sit right above the canvas, under any UI added later
   overlay = createEdgeOverlay(canvas, fxc.closeDodge.hue);
 
@@ -226,6 +239,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       return ndcToFloor(camera, nx, ny);
     },
     dispose() {
+      disposed = true;
       ro.disconnect();
       window.removeEventListener('resize', resize);
       actors.dispose();
