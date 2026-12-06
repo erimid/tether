@@ -6,6 +6,7 @@ import { getSave, getSettings, importSaveCode, setReduceFlashing, setShakeEnable
 import { exportCode } from '../save/save';
 import { buildControls, buildStats, formatTime, type RunStats, type StatsView } from './sidePanels';
 import { copyText } from './clipboard';
+import { createReadyGate } from './readyGate';
 
 export type MenuState = 'title' | 'playing' | 'paused' | 'ended';
 
@@ -16,13 +17,18 @@ export interface MenuOptions {
   onResume?(): void;
   /** The master volume slider moved (0-1). */
   onVolume?(v: number): void;
+  /**
+   * Play waits for this (the replica model's load). Until it settles the title's
+   * button reads "Loading…" and does nothing. It opens on a failure too.
+   */
+  ready?: Promise<void>;
 }
 
 export interface Menus {
   readonly state: MenuState;
   /** True while the sim should not run (title, pause, end screens). */
   readonly blocking: boolean;
-  /** Leaves the title screen and starts play (also what clicking the title does). */
+  /** Leaves the title screen and starts play (also what clicking the title does). Does nothing while loading. */
   start(): void;
   /** Opens the pause menu (Esc does this too). */
   pause(): void;
@@ -52,6 +58,8 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
   /** the pause menu's page: settings, or the save code page */
   let pauseView: 'main' | 'save' = 'main';
   const gestureHooks: (() => void)[] = [];
+  /** open once the replica model's load is over (see MenuOptions.ready) */
+  const loaded = createReadyGate(opts.ready);
   let gestured = false;
 
   const gesture = (): void => {
@@ -112,6 +120,15 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
 
   const showTitle = (): void => {
     const start = button('Click to start', 'btn--primary btn--pulse', () => api.start());
+    if (!loaded.ready) {
+      start.textContent = 'Loading…';
+      start.disabled = true;
+      loaded.onReady(() => {
+        start.textContent = 'Click to start';
+        start.disabled = false;
+        if (state === 'title' && start.isConnected) start.focus({ preventScroll: true });
+      });
+    }
     const card = document.createElement('div');
     card.className = 'menu__card menu__card--title';
     // the logo's letters arrive one by one; under it, the link itself: ship at one
@@ -328,7 +345,7 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
       opts.onResume?.();
     },
     start() {
-      if (state !== 'title') return;
+      if (state !== 'title' || !loaded.ready) return;
       state = 'playing';
       hide();
       root.onclick = null;

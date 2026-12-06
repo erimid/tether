@@ -913,6 +913,13 @@ kbd {
 .btn:active {
   transform: translateY(1px);
 }
+/* the title's start button while the replica model loads: same size, dimmed, still */
+.btn:disabled {
+  cursor: progress;
+  opacity: 0.6;
+  animation: none;
+  transform: none;
+}
 .btn--toggle[aria-pressed='true'] {
   border-color: var(--teal);
 }

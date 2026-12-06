@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import type { Enemy, EnemyKind, GameEvent, GameState, Projectile, Vec2 } from '../rules/types';
 import type { FxContent } from '../content/index';
 import { ACTOR_OUTLINE, PALETTE, rimMaterial, toonMesh, xrayMaterial, type MaterialKit } from './materials';
+import type { ReplicaAsset } from './replica/load';
+import { createReplicaView, lightLevel, type ReplicaView } from './replica/view';
 
 /** A jump longer than this in one step (phase step, restart) snaps instead of sliding. */
 const SNAP_DIST = 2.5;
@@ -123,6 +125,8 @@ export interface ActorLayer {
   enemyPosition(id: number): THREE.Vector3 | undefined;
   /** Where the replica is drawn this frame (interpolated). */
   playerPosition(): THREE.Vector3;
+  /** Swaps the capsule for the replica model. Until this is called, the capsule shows. */
+  setReplica(asset: ReplicaAsset): void;
   dispose(): void;
 }
 
@@ -183,13 +187,24 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
     return m;
   };
 
-  // ---- player replica: capsule + sphere head, navy, faint violet rim --------
+  // ---- player replica -------------------------------------------------------
+  // Until the model (replica.glb) has loaded, and if it fails to, the replica is
+  // the old capsule with a sphere head, navy, with a faint violet rim. setReplica
+  // swaps it for the model, whose suit lights carry the link instead of the
+  // capsule's body tint, seams and tier rings.
   const capsuleGeo = g(new THREE.CapsuleGeometry(0.26, 0.5, 4, 12));
   const headGeo = g(new THREE.SphereGeometry(0.22, 16, 12));
   const visorGeo = g(new THREE.BoxGeometry(0.08, 0.07, 0.26));
   const bladeGeo = g(new THREE.BoxGeometry(0.5, 0.05, 0.06));
   const player = new THREE.Group();
   const playerBody = new THREE.Group();
+  /** the capsule fallback's own parts; the model replaces them */
+  const capsule = new THREE.Group();
+  capsule.name = 'capsule';
+  playerBody.add(capsule);
+  let replica: ReplicaView | null = null;
+  /** the asset the current replica view owns (see setReplica) */
+  let replicaAsset: ReplicaAsset | null = null;
   player.add(playerBody, blob(1.15));
   // a faint violet pool under the replica, so it is never lost in the dark either
   const playerGlowMat = new THREE.MeshBasicMaterial({
@@ -229,12 +244,12 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   });
   // the replica's own materials: their emissive is its white flash when hurt
   const playerMats = [kit.toonUnique(PALETTE.replica), kit.toonUnique('#3a5a90')];
-  part(playerBody, capsuleGeo, playerMats[0], 0, 0.52, 0);
-  part(playerBody, headGeo, playerMats[1], 0, 1.26, 0);
+  part(capsule, capsuleGeo, playerMats[0], 0, 0.52, 0);
+  part(capsule, headGeo, playerMats[1], 0, 1.26, 0);
   let hurtFlash = 0;
   // the replica's own lights (visor, blade edge) are the player's colour, not the relic's violet
-  glowPart(playerBody, visorGeo, kit.glow(fx.player.hue), 0.2, 1.28, 0);
-  const blade = part(playerBody, bladeGeo, kit.toon(PALETTE.steel), 0.22, 0.62, 0.34, 0.015);
+  glowPart(capsule, visorGeo, kit.glow(fx.player.hue), 0.2, 1.28, 0);
+  const blade = part(capsule, bladeGeo, kit.toon(PALETTE.steel), 0.22, 0.62, 0.34, 0.015);
   const bladeEdge = glowPart(blade, g(new THREE.BoxGeometry(0.46, 0.015, 0.07)), kit.glow(fx.player.hue), 0.02, 0.03, 0);
   void bladeEdge;
   const dg = fx.depthGlow;
@@ -271,7 +286,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
     const m = new THREE.Mesh(geo, seams);
     m.position.y = y;
     m.scale.setScalar(1.025);
-    playerBody.add(m);
+    capsule.add(m);
   }
   /** what the replica shows of the link right now, eased toward the current tier's values */
   const glow = { rim: dg.rim[0], floor: dg.floor[0], floorSize: dg.floorSize[0], body: dg.body[0], bleed: dg.bleed[0], set: false };
@@ -279,11 +294,21 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   let tierKick = 0;
   /** close dodge: 1 right after it, fading; a pale sheen over the replica */
   let shimmer = 0;
+  /** relic guard or counter: 1 right after it, fading; the suit lights flash violet */
+  let relicFlash = 0;
+  /** the suit light strength set by the last update (kept for flashes during a hit-stop) */
+  let suitLevel = lightLevel(0, dg.body[0], 1);
   let seamTime = 0;
   let glowTime = 0;
   const playerEmissive = new THREE.Color();
   const paintPlayer = (): void => {
-    // violet from inside at depth, a pale sheen after a close dodge, white when hurt
+    if (replica) {
+      const calmK = calmNow ? fx.relic.calmScale : 1;
+      const sheen = Math.min(1, shimmer * fx.closeDodge.sheen * (calmNow ? fx.closeDodge.calmScale : 1));
+      replica.setLights(suitLevel, relicFlash * calmK, hurtFlash, sheen);
+      return;
+    }
+    // capsule: violet from inside at depth, a pale sheen after a close dodge, white when hurt
     playerEmissive.copy(relicHue).multiplyScalar(glow.body);
     playerEmissive.lerp(dodgeHue, Math.min(1, shimmer * fx.closeDodge.sheen * (calmNow ? fx.closeDodge.calmScale : 1)));
     playerEmissive.r += 0.85 * hurtFlash;
@@ -297,7 +322,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   const rimHead = new THREE.Mesh(headGeo, rim);
   rimHead.position.y = 1.26;
   rimHead.scale.setScalar(1.06);
-  playerBody.add(rimBody, rimHead);
+  capsule.add(rimBody, rimHead);
   // x-ray silhouette: drawn only where something (a pillar, a crate) hides the replica
   const xray = new THREE.MeshBasicMaterial({
     color: PALETTE.violet,
@@ -311,7 +336,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
     const m = new THREE.Mesh(geo, xray);
     m.position.y = y;
     m.renderOrder = 10;
-    playerBody.add(m);
+    capsule.add(m);
   }
   group.add(player);
   let playerYaw = 0;
@@ -671,11 +696,29 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
         } else if (ev.type === 'closeDodge') {
           shimmer = 1;
           paintPlayer();
+        } else if (ev.type === 'relicGuard' || ev.type === 'relicCounter') {
+          relicFlash = 1;
+          paintPlayer();
         }
       }
     },
     enemyPosition: (id) => views.get(id)?.root.position,
     playerPosition: () => player.position,
+    setReplica(asset) {
+      // Ownership: the view takes the asset over (its scene becomes the view's
+      // root) and frees its geometry and textures when disposed. So a second
+      // call with the same asset would dispose what the new view is about to
+      // use: ignore it. A different asset replaces the old view as before.
+      if (asset === replicaAsset) return;
+      replicaAsset = asset;
+      replica?.dispose();
+      replica = createReplicaView(asset, kit, fx);
+      capsule.removeFromParent();
+      playerBody.add(replica.root);
+      // the suit lights show the tiers now: no floor rings
+      for (const ring of tierRings) ring.mesh.visible = false;
+      paintPlayer();
+    },
     update(s, alpha, dt = 0, frozen = false, calm = false, holdWorld = false) {
       calmNow = calm;
       if (frozen) return; // hit-stop: every pose holds; flashes were set by applyEvents
@@ -683,6 +726,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       interp.begin(s.time);
       hurtFlash = Math.max(0, hurtFlash - dt / fx.hitFlash.hurtDuration);
       shimmer = Math.max(0, shimmer - dt / fx.closeDodge.life);
+      relicFlash = Math.max(0, relicFlash - dt / fx.relic.glyph.life);
       tierKick -= Math.sign(tierKick) * Math.min(Math.abs(tierKick), dt / fx.tierPulse.kickLife);
 
       // link depth on the replica: rim, floor pool, glow from inside and seams, per tier
@@ -706,11 +750,17 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       seams.uniforms.uStrength.value = glow.bleed * breathe;
       seams.uniforms.uTime.value = seamTime;
       playerGlowMat.opacity = Math.min(1, glow.floor * (1 + fx.tierPulse.floorBoost * up * calmK));
-      tierRings.forEach((ring, i) => {
-        ring.on += ((tier > i ? 1 : 0) - ring.on) * k;
-        ring.mat.opacity = dg.rings.opacity * ring.on * (i === 2 ? breathe : 1);
-        ring.mesh.visible = ring.on > 0.01;
-      });
+      if (replica) {
+        // the model: the suit lights carry the tier, the rim light runs over its toon shading
+        suitLevel = lightLevel(tier, glow.body, breathe);
+        replica.setRim(rimColor, rim.uniforms.uStrength.value as number);
+      } else {
+        tierRings.forEach((ring, i) => {
+          ring.on += ((tier > i ? 1 : 0) - ring.on) * k;
+          ring.mat.opacity = dg.rings.opacity * ring.on * (i === 2 ? breathe : 1);
+          ring.mesh.visible = ring.on > 0.01;
+        });
+      }
       playerGlow.scale.setScalar(glow.floorSize);
       paintPlayer();
 
@@ -729,6 +779,8 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       }
       // tier-up: a small, quick swell with the pulse
       playerBody.scale.setScalar(1 + fx.tierPulse.swell * up * up);
+      // keep the pistons joined however the joints bend
+      replica?.updatePistons();
 
       // close dodge: the world holds its pose for a blink; flashes still fade. The
       // interpolator keeps the enemies' last drawn positions, so they catch up smoothly after.
@@ -795,6 +847,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       rim.dispose();
       seams.dispose();
       for (const ring of tierRings) ring.mat.dispose();
+      replica?.dispose();
       xray.dispose();
       playerGlowMat.dispose();
       for (const k of ENEMY_KIND_LIST) {

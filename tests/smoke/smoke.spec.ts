@@ -20,7 +20,8 @@ test('game loads with no console errors and shows the version', async ({ page })
   // the title screen blocks the game until the first click
   await expect(page.getByText('Click to start')).toBeVisible();
   await page.getByText('Click to start').click();
-  await page.waitForTimeout(3000);
+  // the replica model (public/models/replica.glb) loaded and replaced the capsule
+  await page.waitForFunction(() => document.body.dataset.replica === 'ready', undefined, { timeout: 15_000 });
 
   expect(errors).toEqual([]);
   await expect(page.getByText(`v${VERSION}`)).toBeVisible();
