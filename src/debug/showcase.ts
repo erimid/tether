@@ -21,6 +21,8 @@
 //   orthographic size times 0.85), for the replica look review. Also `&closer`
 //   on any showcase, e.g. `?showcase=encounter4&closer`.
 // - `&alone`: no enemies at all (the replica alone in the arena).
+// - `&empty`: no enemies and the fight still running (an endless intro), so the
+//   replica can still move, swing, dash and phase step (`&alone` ends the run).
 // - `?showcase=pullaway`: the ship starts pulling away at once.
 // - `&hp=<n>&link=<n>`: start with that HP and link depth (a representative mid-fight HUD).
 //   `&holdLink` keeps the depth there (jammers and hits can't move it).
@@ -75,13 +77,18 @@ export function applyShowcase(state: GameState, content: Content, search: string
   ];
   // `&alone`: the encounter rules are over, so nothing spawns and nothing ends the run
   if (params.has('alone')) state.encounter.status = 'victory';
+  const empty = params.has('empty');
+  if (empty) {
+    state.encounter.status = 'intro';
+    state.encounter.t = -1e6;
+  }
   if (encounter4) {
     // the intro has just ended: the next step spawns encounter 4 by the real rules
     state.encounter.index = Math.min(3, content.encounters.list.length - 1);
     state.encounter.status = 'intro';
     state.encounter.t = content.encounters.introDuration;
   }
-  for (const [kind, x, z] of encounter4 || params.has('alone') ? [] : spots) {
+  for (const [kind, x, z] of encounter4 || empty || params.has('alone') ? [] : spots) {
     const e = spawnEnemy(state, kind, { x, z }, content);
     if (frozen) e.t = content.enemies.spawnDuration * 0.5;
   }

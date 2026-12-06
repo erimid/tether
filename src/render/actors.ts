@@ -3,10 +3,11 @@
 // the previous and current simulation step (see Interpolator).
 import * as THREE from 'three';
 import type { Enemy, EnemyKind, GameEvent, GameState, Projectile, Vec2 } from '../rules/types';
-import type { FxContent } from '../content/index';
+import type { FxContent, ReplicaContent } from '../content/index';
 import { ACTOR_OUTLINE, PALETTE, rimMaterial, toonMesh, xrayMaterial, type MaterialKit } from './materials';
 import type { ReplicaAsset } from './replica/load';
 import { createReplicaView, lightLevel, type ReplicaView } from './replica/view';
+import { createAnimator, type Animator } from './replica/animator';
 
 /** A jump longer than this in one step (phase step, restart) snaps instead of sliding. */
 const SNAP_DIST = 2.5;
@@ -127,6 +128,12 @@ export interface ActorLayer {
   playerPosition(): THREE.Vector3;
   /** Swaps the capsule for the replica model. Until this is called, the capsule shows. */
   setReplica(asset: ReplicaAsset): void;
+  /** Restart or debug jump: the replica's clips go back to the spawn clip at once (nothing while it is the capsule). */
+  resetReplica(): void;
+  /** The replica's clip names (empty while it is the capsule), for the debug panel. */
+  replicaClips(): string[];
+  /** Debug: plays one of the replica's clips on the whole body. */
+  playReplicaClip(name: string): void;
   dispose(): void;
 }
 
@@ -140,13 +147,22 @@ const ENEMY_COLORS: Record<EnemyKind, { body: string; accent: string }> = {
 };
 const ENEMY_KIND_LIST: readonly EnemyKind[] = ['rusher', 'shooter', 'jammer', 'elite'];
 
+/** What the replica's clips need from the game (see replica/animator.ts). Without it the model holds its ready stance. */
+export interface ReplicaAnimOptions {
+  content: ReplicaContent;
+  /** the link tier's attack speed now (link.json tierMods) */
+  attackSpeed(s: GameState): number;
+  /** the player's top run speed now (player.json speed times the tier's moveSpeed) */
+  runSpeed(s: GameState): number;
+}
+
 /**
  * `spawnDuration`: seconds an enemy spends in 'spawning' (content), used to
  * work out how far it has risen. A function, read each time an enemy appears,
  * so a live edit in the debug panel applies to the next spawn. Without it, the
  * first spawning timer seen for each enemy is taken as the full duration.
  */
-export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?: () => number): ActorLayer {
+export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?: () => number, anim?: ReplicaAnimOptions): ActorLayer {
   const group = new THREE.Group();
   group.name = 'actors';
   /** the "reduce flashing" setting, as of this frame's update() */
@@ -203,6 +219,13 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   capsule.name = 'capsule';
   playerBody.add(capsule);
   let replica: ReplicaView | null = null;
+  /** plays the model's clips; null for the capsule, or a model with no clips */
+  let animator: Animator | null = null;
+  /** the attack speed as of the last update, for swings arriving with this frame's events */
+  let attackSpeedNow = 1;
+  /** the player's ground velocity, from the rule positions between sim steps */
+  const playerVel: Vec2 = { x: 0, z: 0 };
+  const lastSim = { x: 0, z: 0, time: NaN };
   /** the asset the current replica view owns (see setReplica) */
   let replicaAsset: ReplicaAsset | null = null;
   player.add(playerBody, blob(1.15));
@@ -700,6 +723,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
           relicFlash = 1;
           paintPlayer();
         }
+        animator?.onEvent(ev, attackSpeedNow);
       }
     },
     enemyPosition: (id) => views.get(id)?.root.position,
@@ -711,13 +735,24 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       // use: ignore it. A different asset replaces the old view as before.
       if (asset === replicaAsset) return;
       replicaAsset = asset;
+      animator?.dispose();
+      animator = null;
       replica?.dispose();
       replica = createReplicaView(asset, kit, fx);
+      if (anim && asset.clips.length > 0) animator = createAnimator(replica.root, asset.clips, anim.content);
       capsule.removeFromParent();
       playerBody.add(replica.root);
       // the suit lights show the tiers now: no floor rings
       for (const ring of tierRings) ring.mesh.visible = false;
       paintPlayer();
+    },
+    resetReplica() {
+      animator?.reset();
+      replica?.updatePistons();
+    },
+    replicaClips: () => animator?.names() ?? [],
+    playReplicaClip(name) {
+      animator?.play(name);
     },
     update(s, alpha, dt = 0, frozen = false, calm = false, holdWorld = false) {
       calmNow = calm;
@@ -770,7 +805,25 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       player.position.set(pp.x, 0, pp.z);
       playerYaw = turnToward(playerYaw, yawOf(pl.facing), 0.45);
       playerBody.rotation.y = playerYaw;
-      if (pl.hp <= 0) {
+      // ground velocity, measured between sim steps (a jump such as a phase step or restart counts as none)
+      if (s.time !== lastSim.time) {
+        const span = s.time - lastSim.time;
+        const dx = pl.pos.x - lastSim.x;
+        const dz = pl.pos.z - lastSim.z;
+        const ok = span > 0 && Math.hypot(dx, dz) <= SNAP_DIST;
+        playerVel.x = ok ? dx / span : 0;
+        playerVel.z = ok ? dz / span : 0;
+        lastSim.x = pl.pos.x;
+        lastSim.z = pl.pos.z;
+        lastSim.time = s.time;
+      }
+      if (animator && anim) {
+        // the clips carry the dash lunge, the fall and the breathing: no capsule tilts
+        playerBody.rotation.z = 0;
+        playerBody.position.y = 0;
+        attackSpeedNow = anim.attackSpeed(s);
+        animator.update(dt, { vel: playerVel, facing: pl.facing, speed: anim.runSpeed(s), dead: pl.hp <= 0, dashing: pl.dash.active > 0 });
+      } else if (pl.hp <= 0) {
         playerBody.rotation.z = -Math.PI / 2 + 0.15;
         playerBody.position.y = 0.26;
       } else {
@@ -779,7 +832,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       }
       // tier-up: a small, quick swell with the pulse
       playerBody.scale.setScalar(1 + fx.tierPulse.swell * up * up);
-      // keep the pistons joined however the joints bend
+      // keep the pistons joined however the joints bend (after the clips have posed them)
       replica?.updatePistons();
 
       // close dodge: the world holds its pose for a blink; flashes still fade. The
@@ -847,6 +900,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       rim.dispose();
       seams.dispose();
       for (const ring of tierRings) ring.mat.dispose();
+      animator?.dispose();
       replica?.dispose();
       xray.dispose();
       playerGlowMat.dispose();
