@@ -396,3 +396,38 @@ test('pause menu at 1024x600 fits', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Restart run' })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: 'screenshots/ui-pause-1024x600.png' });
 });
+
+// Replica look review (Task 3): the replica at the normal fight camera and at
+// `closer` (15% closer), for Eric to judge. Pairs: <name>-normal.png / -closer.png.
+{
+  type Tether = { log: { time: number; type: string }[] };
+  const SETUPS = [
+    { name: 'replica-alone', url: '/?showcase&alone&hp=100', wait: 'time' as const },
+    { name: 'fight-tier0', url: '/?showcase=encounter4&hp=70&link=10&holdLink', wait: 'time' as const },
+    { name: 'fight-tier3', url: '/?showcase=encounter4&hp=70&link=95&holdLink', wait: 'time' as const },
+    { name: 'relic-counter', url: '/?showcase&link=95&holdLink&freezeOn=relicCounter&fxHold=0.16', wait: 'counter' as const },
+  ];
+  for (const setup of SETUPS)
+    for (const cam of ['normal', 'closer'] as const) {
+      test(`replica review: ${setup.name}, ${cam} camera`, async ({ browser }) => {
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+        const page = await ctx.newPage();
+        const errors: string[] = [];
+        page.on('console', (m) => {
+          if (m.type() === 'error') errors.push(m.text());
+        });
+        page.on('pageerror', (e) => errors.push(e.message));
+        await page.goto(setup.url + (cam === 'closer' ? '&closer' : ''));
+        await page.waitForFunction(() => document.body.dataset.replica === 'ready', undefined, { timeout: 30_000 });
+        if (setup.wait === 'counter') {
+          await page.waitForFunction(() => (window as unknown as { __tether: Tether }).__tether.log.some((e) => e.type === 'relicCounter'), undefined, {
+            timeout: 60_000,
+          });
+          await page.waitForTimeout(500);
+        } else await page.waitForTimeout(2500);
+        await page.screenshot({ path: `screenshots/replica-review/${setup.name}-${cam}.png` });
+        expect(errors).toEqual([]);
+        await ctx.close();
+      });
+    }
+}

@@ -230,7 +230,7 @@ startLoop(
     if (menus.blocking) {
       // title or pause: the scene holds still, effects included
       holdFxAt ??= view.fxTime();
-      view.render(state, 0.999999, [], { holdFxAt });
+      view.render(state, 0.999999, [], { holdFxAt, cameraScale: showcase?.cameraScale });
       if (menus.state === 'paused') menus.setStats(stats(), !wideNow);
       return;
     }
@@ -239,7 +239,7 @@ startLoop(
       // showcase freeze: the effects run on for `fxHold` seconds, then hold, so
       // a screenshot catches a slash or a flash mid-flight
       holdFxAt ??= view.fxTime() + (showcase?.fxHold ?? 0);
-      view.render(state, 0.999999, events, { holdFxAt });
+      view.render(state, 0.999999, events, { holdFxAt, cameraScale: showcase?.cameraScale });
     } else {
       view.render(state, alpha, events);
     }

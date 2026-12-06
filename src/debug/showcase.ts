@@ -17,6 +17,10 @@
 // - `?showcase=encounter4`: instead of one of each kind, the real encounter 4
 //   (its opening group) spawns through the encounter rules, for
 //   the fight-readability screenshots (Task 8).
+// - `?showcase=closer`: like `?showcase`, with the fight camera 15% closer (the
+//   orthographic size times 0.85), for the replica look review. Also `&closer`
+//   on any showcase, e.g. `?showcase=encounter4&closer`.
+// - `&alone`: no enemies at all (the replica alone in the arena).
 // - `?showcase=pullaway`: the ship starts pulling away at once.
 // - `&hp=<n>&link=<n>`: start with that HP and link depth (a representative mid-fight HUD).
 //   `&holdLink` keeps the depth there (jammers and hits can't move it).
@@ -28,9 +32,14 @@ import { getSettings, setShakeEnabled } from '../settings';
 import type { GameEvent, GameState } from '../rules/types';
 import type { loadContent } from '../content/index';
 
+/** `?showcase=closer`: the camera's orthographic size is scaled by this. */
+const CLOSER_SCALE = 0.85;
+
 type Content = ReturnType<typeof loadContent>;
 
 export interface Showcase {
+  /** orthographic size multiplier for the view (`closer`: 0.85); 1 = the normal fit */
+  cameraScale: number;
   /** the sim starts frozen */
   frozen: boolean;
   /** freeze the sim on the step that emits an event of this type */
@@ -64,13 +73,15 @@ export function applyShowcase(state: GameState, content: Content, search: string
     ['jammer', 10.5, 4.5],
     ['elite', 3.5, 9.5],
   ];
+  // `&alone`: the encounter rules are over, so nothing spawns and nothing ends the run
+  if (params.has('alone')) state.encounter.status = 'victory';
   if (encounter4) {
     // the intro has just ended: the next step spawns encounter 4 by the real rules
     state.encounter.index = Math.min(3, content.encounters.list.length - 1);
     state.encounter.status = 'intro';
     state.encounter.t = content.encounters.introDuration;
   }
-  for (const [kind, x, z] of encounter4 ? [] : spots) {
+  for (const [kind, x, z] of encounter4 || params.has('alone') ? [] : spots) {
     const e = spawnEnemy(state, kind, { x, z }, content);
     if (frozen) e.t = content.enemies.spawnDuration * 0.5;
   }
@@ -86,6 +97,7 @@ export function applyShowcase(state: GameState, content: Content, search: string
   const log: { time: number; type: string }[] = [];
   (window as unknown as { __tether: unknown }).__tether = { state, log, settings: getSettings(), setShakeEnabled };
   return {
+    cameraScale: showcase === 'closer' || params.has('closer') ? CLOSER_SCALE : 1,
     frozen,
     freezeOn: params.get('freezeOn'),
     freezeSkip: Math.max(0, Math.floor(Number(params.get('freezeSkip') ?? 0)) || 0),
