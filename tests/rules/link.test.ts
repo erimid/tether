@@ -50,6 +50,7 @@ describe('link content', () => {
         { moveSpeed: 1.2, attackSpeed: 1.2, damageTaken: 0.75, regenPerSec: 2, finisherDamage: 1.3 },
         { moveSpeed: 1.25, attackSpeed: 1.25, damageTaken: 0.7, regenPerSec: 3, finisherDamage: 1.4 },
       ],
+      tierNames: ['', 'Synced', 'Deep', 'Resonant'],
       phaseMinTier: 2,
       closeDodgeWindow: 0.15,
       relic: { guardCooldown: [6, 3], counterCooldown: [4, 2], counterDamage: 20, counterRange: 2.2 },
@@ -76,6 +77,7 @@ describe('link content', () => {
     bad((l) => (l.tiers = [33, 66, 120]), /link\.json.*tiers\.2/);
     bad((l) => (l.baseline = 101), /link\.json.*baseline/);
     bad((l) => (l.tierMods = (l.tierMods as unknown[]).slice(0, 3)), /link\.json.*tierMods/);
+    bad((l) => (l.tierNames = ['', 'Synced', 'Deep']), /link\.json.*tierNames/);
     bad((l) => (l.phaseMinTier = 4), /link\.json.*phaseMinTier/);
     bad((l) => (l.relic = { ...(l.relic as object), guardCooldown: [6] }), /link\.json.*relic\.guardCooldown/);
   });

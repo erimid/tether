@@ -12,6 +12,7 @@
     { "moveSpeed": 1.2, "attackSpeed": 1.2, "damageTaken": 0.75, "regenPerSec": 2, "finisherDamage": 1.3 },
     { "moveSpeed": 1.25, "attackSpeed": 1.25, "damageTaken": 0.7, "regenPerSec": 3, "finisherDamage": 1.4 }
   ],
+  "tierNames": ["", "Synced", "Deep", "Resonant"],
   "phaseMinTier": 2,
   "closeDodgeWindow": 0.15,
   "relic": { "guardCooldown": [6, 3], "counterCooldown": [4, 2], "counterDamage": 20, "counterRange": 2.2 }

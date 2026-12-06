@@ -33,9 +33,6 @@ function replay(el: HTMLElement, cls: string): void {
   el.classList.add(cls);
 }
 
-/** What each link tier is called on the meter. Tier 0 is unnamed. */
-const TIER_NAMES = ['', 'Synced', 'Deep', 'Resonant'];
-
 export function createHud(): Hud {
   const el = document.createElement('div');
   el.className = 'hud';
@@ -136,7 +133,7 @@ export function createHud(): Hud {
       set('tier', `${s.link.tier}`, () => {
         linkMeter.dataset.tier = String(s.link.tier);
         // nothing is named at Tier 0
-        tierName.textContent = TIER_NAMES[s.link.tier] ?? '';
+        tierName.textContent = c.link.tierNames[s.link.tier] ?? '';
         if (primed) replay(linkMeter, 'meter--snap'); // one sharp beat on a tier change
         if (primed && s.link.tier > 0) replay(tierName, 'meter__tier--pop');
       });
@@ -170,7 +167,7 @@ export function createHud(): Hud {
       const deep = s.link.tier >= c.link.phaseMinTier;
       const cooling = s.player.phase.cooldown > 0;
       const ready = deep && !cooling;
-      const why = ready ? 'READY' : !deep ? `needs ${TIER_NAMES[c.link.phaseMinTier] ?? 'depth'}` : 'RECHARGING';
+      const why = ready ? 'READY' : !deep ? `needs ${c.link.tierNames[c.link.phaseMinTier] ?? 'depth'}` : 'RECHARGING';
       set('phase', why, () => {
         phase.dataset.ready = String(ready);
         phaseState.textContent = why;
