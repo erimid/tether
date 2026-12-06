@@ -681,7 +681,7 @@ HURT_PEAK = 0.07     # when the recoil is at its furthest
 HURT_AMOUNT = 0.85
 DEATH_SOURCE_SECONDS = 1.5
 DEATH_SECONDS = 1.2
-DEATH_LIFT = 0.07
+DEATH_LIFT = 0.13
 
 # ---- the runs
 RUN_SECONDS = 0.5     # one full cycle (two steps)
@@ -1026,10 +1026,15 @@ def measure(sk, frames, scale):
     out = {'hitTime': [], 'duration': {n: (len(f) - 1) / FPS for n, f in frames.items()}}
     for name, value in (('swing_1', lambda g, t: t.x - g.x), ('swing_2', lambda g, t: g.x - t.x), ('swing_3', lambda g, t: g.z - t.z)):
         vals = [value(*blade_tip(p)) for p in frames[name]]
+        # the first time the blade crosses: a follow-through may swing back over the line later
         hit = None
         for i in range(1, len(vals)):
             if vals[i - 1] < 0 <= vals[i]:
                 hit = (i - 1 + (0 - vals[i - 1]) / (vals[i] - vals[i - 1])) / FPS
+                break
+        if hit is None:
+            raise ValueError(f'{name}: the blade never crosses its hit line, so the clip has no hit frame. '
+                             f'Check its key poses in clips.py.')
         out['hitTime'].append(hit)
     # run_fwd only: the other three runs carry the very same stride, turned to their own direction
     f = frames['run_fwd']

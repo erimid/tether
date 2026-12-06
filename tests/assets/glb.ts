@@ -41,8 +41,11 @@ const JSON_CHUNK = 0x4e4f534a; // "JSON"
 export function readGlbJson(path: string): GltfJson {
   const buf = readFileSync(path);
   if (buf.length < 20 || buf.readUInt32LE(0) !== GLB_MAGIC) throw new Error(`${path} is not a GLB file`);
+  if (buf.readUInt32LE(4) !== 2) throw new Error(`${path}: not glTF version 2`);
+  if (buf.readUInt32LE(8) !== buf.length) throw new Error(`${path}: the header says ${buf.readUInt32LE(8)} bytes, the file has ${buf.length} (cut short?)`);
   const length = buf.readUInt32LE(12);
   if (buf.readUInt32LE(16) !== JSON_CHUNK) throw new Error(`${path}: first chunk is not JSON`);
+  if (20 + length > buf.length) throw new Error(`${path}: the JSON chunk runs past the end of the file`);
   return JSON.parse(buf.subarray(20, 20 + length).toString('utf8')) as GltfJson;
 }
 

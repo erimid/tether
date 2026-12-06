@@ -126,6 +126,11 @@ describe('replica.glb', () => {
       const j = nodeIndex(json, n.name!.replace(/_cyl$/, '_rod'));
       expect(j, `${n.name} has a rod`).toBeGreaterThanOrEqual(0);
       expect(parentOf(i), `${n.name} and its rod ride different bones`).not.toBe(parentOf(j));
+      // neighbouring: one bone is the other's parent, so the pair spans exactly one joint
+      const [bi, bj] = [parentOf(i), parentOf(j)];
+      expect(parentOf(bi) === bj || parentOf(bj) === bi, `${n.name} and its rod ride neighbouring bones`).toBe(true);
+      // the halves start apart: a piston of no length could not aim
+      expect(new THREE.Vector3().setFromMatrixPosition(world[i]).distanceTo(new THREE.Vector3().setFromMatrixPosition(world[j])), `${n.name} length`).toBeGreaterThan(0.03);
       const a = new THREE.Vector3().setFromMatrixPosition(world[i]);
       const b = new THREE.Vector3().setFromMatrixPosition(world[j]);
       const ab = b.clone().sub(a).normalize();
