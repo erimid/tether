@@ -83,6 +83,7 @@ Every other system has to tie into at least one of these two. That's the defence
 - **The twist:** the relic has been sending a signal home all along. By the time you find out, it's too late to stop it. Its makers are coming, and you have to keep using it [Eric].
 - **Pacing:** the makers' arrival is triggered by story progress, not a countdown. Signs build up along the way: odd sensor readings, ports going quiet, the relic getting restless [Eric].
 - **Target feeling:** conflicted about the relic [Eric].
+- **The relic's AI** [Eric, 2026-12-05]: humanity's own AI is deliberately limited after past near-extinction events, and research into anything smarter is illegal. The relic holds an ancient alien AI, unlike anything humans built. Activating it bonds it to the captain alone (DNA, brainwaves or similar; undecided), which is why only he can pilot replicas. It protects him for reasons of its own, slowly makes its presence known, and becomes a character shaped by your actions and conversations with it and the crew. **The signal home is a byproduct of the AI being online** after activation, and the AI doesn't know at first. **Late-game choice:** neuter the AI so it submits entirely to your will, destroying a unique ancient mind; good or bad depending on your history with it. Afterwards it is either itself or robotic and subservient.
 - [Claude] The makers' intentions stay unclear until the end, with clues pointing both ways (rescue or retribution). The crew take sides based on the clues they've seen. The company moves from hunter to rival: it has known about the signal longer and wants to be the one standing at the door. **The ending is a crew decision:** how you meet the makers (return the relic, bargain, side with the company, or a crew-specific option) depends on who's still on your side and how strongly. Someone inside the company knows how the relic was lost, either a crew member or a recurring contact.
 - **Tone:** Firefly. Warm and funny, with real dark moments [Eric].
 
@@ -111,11 +112,7 @@ Every other system has to tie into at least one of these two. That's the defence
 - **Weapons:** tools and basic weapons at first, with better tools and weapons later [Eric].
 - **Death:** the replica and whatever it was carrying are lost, and you wake in the rig chair [Eric]. [Claude] Experience and skill progress come home with you.
 - **Upgrades:** you learn to upgrade the replica as you play [Eric]. That's the persistent skill tree [Claude].
-- [Claude] **The link is a combat resource.** It's the anti-clone hook for combat. Proposed starting rules, to be tuned in Milestone 1:
-  - The link meter refills slowly. Special abilities spend link.
-  - **Jammer** enemies drain the link within a radius.
-  - When the link is low, control degrades: slight input lag or drift, and specials are locked.
-  - If the ship has to pull away mid-run (an enemy ship arrives, the station drifts), the link weakens over time, so you're racing to grab what you can.
+- **The link is how deeply you're in the borrowed body** [Eric, after the Milestone 1 playtest]. You go deeper by fighting well, and the deeper you are, the more superhuman the replica is (faster, tougher, heals, stronger). Pure reward, no cost. At the deep end the relic's AI guards you on its own (blocks and counter-strikes), always clearly. Details: `2026-12-05-link-rework-design.md`. This replaces the original mana-style link and its low-link penalties.
 - [Claude] **Crew assists come from the ship,** which is still in range: the pilot makes a strafing run, the engineer opens a sealed door remotely, the medic pushes a stim through the link. **How well they help depends on how they feel about this job.** If the medic objects, her stim arrives late or not at all. If the pilot loves what you're doing, he takes riskier passes.
 - [Claude] Run length is about 15–25 minutes. Places to board: ships, stations, derelicts, planet sites.
 
