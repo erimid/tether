@@ -138,7 +138,7 @@ if (TAG !== 'before') {
     await expect(toggle).toHaveText('Reduce flashing: Off');
     await toggle.click();
     await expect(toggle).toHaveText('Reduce flashing: On');
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tether.save') ?? '{}'))).toMatchObject({ saveVersion: 2, settings: { reduceFlashing: true } });
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tether.save') ?? '{}'))).toMatchObject({ saveVersion: 3, settings: { reduceFlashing: true } });
     await expect(page.locator('#app')).toHaveAttribute('data-calm', 'true');
     await page.waitForTimeout(200);
     await page.screenshot({ path: shot('pause', size) });
@@ -151,14 +151,14 @@ if (TAG !== 'before') {
     const size = { width: 1280, height: 720 };
     await page.setViewportSize(size);
     await page.addInitScript(() => {
-      localStorage.setItem('tether.save', JSON.stringify({ saveVersion: 2, settings: { reduceFlashing: true }, best: { clears: 3, fastestClear: 412 } }));
+      localStorage.setItem('tether.save', JSON.stringify({ saveVersion: 3, settings: { reduceFlashing: true }, best: { clears: 3, fastestClear: 412 } }));
     });
     await page.goto('/?showcase=pullaway');
     await page.waitForTimeout(2500);
     // the edge glow sits at one level instead of pulsing
     const levels: string[] = [];
     for (let i = 0; i < 6; i++) {
-      levels.push(await page.evaluate(() => (document.querySelector('.fx-overlay')!.children[2] as HTMLElement).style.opacity));
+      levels.push(await page.evaluate(() => (document.querySelector('.fx-overlay')!.children[0] as HTMLElement).style.opacity));
       await page.waitForTimeout(150);
     }
     expect(new Set(levels).size).toBe(1);

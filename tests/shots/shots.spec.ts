@@ -288,10 +288,13 @@ test('a hit: white flash, spark and hit-stop (visual only)', async ({ page }) =>
   await page.goto('/?showcase&freezeOn=hit&fxHold=0.03');
   await page.waitForTimeout(1200);
   const c = await viewCentre(page);
-  await page.mouse.move(c.x - 160, c.y + 30);
-  // keep swinging toward the rusher until a hit lands
+  // keep swinging until a hit lands. The aim sweeps round the replica (the rusher
+  // starts screen-left but ends up wherever its charge leaves it), so a swing is
+  // sure to face an enemy within a turn or two.
   for (let i = 0; i < 40; i++) {
     if ((await tether(page)).log.some((e) => e.type === 'hit')) break;
+    const a = Math.PI + (i * Math.PI) / 4;
+    await page.mouse.move(c.x + Math.cos(a) * 160, c.y + Math.sin(a) * 100);
     await page.mouse.down();
     await page.mouse.up();
     await page.waitForTimeout(140);
