@@ -172,13 +172,17 @@ describe('depth and tiers', () => {
   });
 
   it('taking 10 damage removes 6 depth', () => {
-    const s = fighting(50);
+    const s = fighting(20);
     const ev = hurtPlayer(s, 10, content);
     expect(ev).toEqual([{ type: 'playerHurt', damage: 10 }]);
-    expect(s.link.depth).toBeCloseTo(44);
+    expect(s.link.depth).toBeCloseTo(14);
+    // at tier 1 the replica takes 15% less, and loses depth for what it took
+    const d = fighting(50);
+    expect(hurtPlayer(d, 10, content)).toEqual([{ type: 'playerHurt', damage: 8.5 }]);
+    expect(d.link.depth).toBeCloseTo(50 - 0.6 * 8.5);
     // and when that crosses a threshold, the tierDown follows the hurt
     const t = fighting(36);
-    expect(hurtPlayer(t, 10, content)).toEqual([{ type: 'playerHurt', damage: 10 }, { type: 'tierDown', tier: 0 }]);
+    expect(hurtPlayer(t, 10, content)).toEqual([{ type: 'playerHurt', damage: 8.5 }, { type: 'tierDown', tier: 0 }]);
   });
 
   it('jammer field removes 10/s only inside radius', () => {

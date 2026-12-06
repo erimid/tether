@@ -91,8 +91,8 @@ export interface WeaponsContent {
     finisherKnockback: number;
   };
   /**
-   * A short teleport toward the aim point: `distance` units (`cost` is no longer
-   * spent since the link rework and goes in its Task 2),
+   * A short teleport toward the aim point: `distance` units. It spends no link
+   * depth; it needs link.json `phaseMinTier` instead. It
    * deals `damage` to enemies within `pathRadius` of the path (plus their radius),
    * then `invuln` seconds of invulnerability. `cooldown` counts from the step.
    * A step that would travel less than `minTravel` (blocked by a wall or pillar,
@@ -100,7 +100,6 @@ export interface WeaponsContent {
    */
   phaseStep: {
     distance: number;
-    cost: number;
     damage: number;
     pathRadius: number;
     invuln: number;
@@ -472,7 +471,6 @@ function validateWeapons(raw: unknown): WeaponsContent {
     },
     phaseStep: {
       distance: r.num('phaseStep.distance', { min: 0 }),
-      cost: r.num('phaseStep.cost', { min: 0 }),
       damage: r.num('phaseStep.damage', { min: 0 }),
       pathRadius: r.num('phaseStep.pathRadius', { min: 0 }),
       invuln: r.num('phaseStep.invuln', { min: 0 }),

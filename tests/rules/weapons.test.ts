@@ -24,6 +24,14 @@ function clearState(pos: Vec2 = { x: 8, z: 6 }): GameState {
   return s;
 }
 
+/** Like clearState, but the link at the baseline (tier 0): the arc cutter's plain numbers, no tier bonuses. */
+function humanState(pos: Vec2 = { x: 8, z: 6 }): GameState {
+  const s = clearState(pos);
+  s.link.depth = content.link.baseline;
+  s.link.tier = 0;
+  return s;
+}
+
 function addEnemy(s: GameState, pos: Vec2, extra: Partial<Enemy> = {}): Enemy {
   const e: Enemy = {
     id: s.nextId++,
@@ -69,14 +77,14 @@ describe('weapons content', () => {
         recovery: 0.35,
         finisherKnockback: 1.5,
       },
-      phaseStep: { distance: 5, cost: 40, damage: 30, pathRadius: 0.8, invuln: 0.25, cooldown: 2, minTravel: 1 },
+      phaseStep: { distance: 5, damage: 30, pathRadius: 0.8, invuln: 0.25, cooldown: 2, minTravel: 1 },
     });
   });
 
   it('loadContent names weapons.json and the missing field', () => {
     const w = JSON.parse(JSON.stringify(content.weapons)) as { phaseStep: Record<string, unknown> };
-    delete w.phaseStep.cost;
-    expect(() => loadContent({ weapons: w })).toThrow(/weapons\.json.*phaseStep\.cost/);
+    delete w.phaseStep.cooldown;
+    expect(() => loadContent({ weapons: w })).toThrow(/weapons\.json.*phaseStep\.cooldown/);
   });
 
   it('loadContent rejects a combo that is not exactly 3 hits', () => {
@@ -88,7 +96,7 @@ describe('weapons content', () => {
 
 describe('arc cutter', () => {
   it('combo deals 10,10,18 in sequence', () => {
-    const s = clearState();
+    const s = humanState();
     const e = addEnemy(s, { x: 9.2, z: 6 });
     const ev = run(s, 30, () => input(RIGHT, { attack: true }));
     expect(swings(ev)).toEqual([1, 2, 3]);
@@ -98,7 +106,7 @@ describe('arc cutter', () => {
   });
 
   it('holding attack for 1s swings 1,2,3, recovers, then starts again; never more than one swing per gap', () => {
-    const s = clearState();
+    const s = humanState();
     const ev = run(s, 60, () => input(RIGHT, { attack: true }));
     const sw = ev.filter(({ e }) => e.type === 'swing');
     expect(swings(ev)).toEqual([1, 2, 3, 1, 2, 3]);
@@ -112,13 +120,13 @@ describe('arc cutter', () => {
   });
 
   it('holding attack for 0.5s gives exactly hits 1,2,3 then recovery', () => {
-    const s = clearState();
+    const s = humanState();
     const ev = run(s, 30, () => input(RIGHT, { attack: true }));
     expect(swings(ev)).toEqual([1, 2, 3]);
   });
 
   it('a tap during the between-hits gap is buffered and lands when the gap ends', () => {
-    const s = clearState();
+    const s = humanState();
     const ev = run(s, 30, (i) => input(RIGHT, { attack: i === 0 || i === 3 }));
     const sw = ev.filter(({ e }) => e.type === 'swing');
     expect(swings(ev)).toEqual([1, 2]);
@@ -127,25 +135,25 @@ describe('arc cutter', () => {
   });
 
   it('a tap during recovery after hit 3 is dropped', () => {
-    const s = clearState();
+    const s = humanState();
     // hits at frames 0, 8, 16; tap at frame 20 is inside the 0.35s recovery
     const ev = run(s, 60, (i) => input(RIGHT, { attack: i === 0 || i === 8 || i === 16 || i === 20 }));
     expect(swings(ev)).toEqual([1, 2, 3]);
   });
 
   it('combo resets after 0.45s idle', () => {
-    const s = clearState();
+    const s = humanState();
     // hit 1, wait 0.5s, press again: starts over at hit 1
     const late = run(s, 40, (i) => input(RIGHT, { attack: i === 0 || i === 30 }));
     expect(swings(late)).toEqual([1, 1]);
     // control: pressing again after 0.3s chains into hit 2
-    const s2 = clearState();
+    const s2 = humanState();
     const soon = run(s2, 40, (i) => input(RIGHT, { attack: i === 0 || i === 18 }));
     expect(swings(soon)).toEqual([1, 2]);
   });
 
   it('swing only hits enemies inside 110° arc and 1.6u', () => {
-    const s = clearState({ x: 8, z: 6 });
+    const s = humanState({ x: 8, z: 6 });
     const at = (deg: number, dist: number) => ({
       x: 8 + dist * Math.cos((deg * Math.PI) / 180),
       z: 6 + dist * Math.sin((deg * Math.PI) / 180),
@@ -165,7 +173,7 @@ describe('arc cutter', () => {
   });
 
   it('swings toward the aim point, not a stale facing', () => {
-    const s = clearState();
+    const s = humanState();
     s.player.facing = { x: 1, z: 0 };
     const left = addEnemy(s, { x: 6.8, z: 6 });
     const right = addEnemy(s, { x: 9.2, z: 6 });
@@ -175,7 +183,7 @@ describe('arc cutter', () => {
   });
 
   it('no double hit per swing', () => {
-    const s = clearState();
+    const s = humanState();
     const e = addEnemy(s, { x: 9.2, z: 6 });
     // one swing, then 0.4s of nothing: exactly one hit
     const ev = run(s, 25, (i) => input(RIGHT, { attack: i === 0 }));
@@ -184,7 +192,7 @@ describe('arc cutter', () => {
   });
 
   it('does not hit dead or spawning enemies', () => {
-    const s = clearState();
+    const s = humanState();
     const dead = addEnemy(s, { x: 9.2, z: 6 }, { state: 'dead', hp: 0 });
     const spawning = addEnemy(s, { x: 9.2, z: 6.3 }, { state: 'spawning' });
     const ev = run(s, 1, () => input(RIGHT, { attack: true }));
@@ -194,7 +202,7 @@ describe('arc cutter', () => {
   });
 
   it('hit 3 knocks enemies back 1.5u away from the player; hits 1 and 2 do not', () => {
-    const s = clearState();
+    const s = humanState();
     const e = addEnemy(s, { x: 9.2, z: 6 });
     run(s, 16, () => input(RIGHT, { attack: true })); // hits 1 and 2
     expect(e.pos).toEqual({ x: 9.2, z: 6 });
@@ -204,12 +212,12 @@ describe('arc cutter', () => {
   });
 
   it('knockback stops at the arena edge and at a pillar edge', () => {
-    const s = clearState({ x: 14, z: 6 });
+    const s = humanState({ x: 14, z: 6 });
     const wall = addEnemy(s, { x: 15.1, z: 6 });
     run(s, 17, () => input({ x: 30, z: 6 }, { attack: true }));
     expect(wall.pos.x).toBeCloseTo(16 - 0.4);
 
-    const s2 = clearState({ x: 8, z: 6 });
+    const s2 = humanState({ x: 8, z: 6 });
     s2.arena.pillars = [{ pos: { x: 10.5, z: 6 }, r: 0.8 }];
     const p = addEnemy(s2, { x: 9.2, z: 6 });
     run(s2, 17, () => input(RIGHT, { attack: true }));
@@ -218,7 +226,7 @@ describe('arc cutter', () => {
   });
 
   it('runs through step()', () => {
-    const s = clearState();
+    const s = humanState();
     addEnemy(s, { x: 9.2, z: 6 });
     const events = step(s, input(RIGHT, { attack: true }), DT, content);
     expect(events).toContainEqual({ type: 'swing', step: 1 });
@@ -307,6 +315,59 @@ describe('phase step', () => {
     expect(s.link.depth).toBe(60);
     expect(s.player.pos).toEqual({ x: 3, z: 6 });
     expect(s.player.phase.cooldown).toBe(0);
+  });
+
+  it('phase step at tier 1 emits one phaseDenied per press, no move, no cooldown', () => {
+    const s = clearState({ x: 3, z: 6 });
+    s.link.depth = 60;
+    s.link.tier = 1;
+    // three separate presses, with idle steps between them
+    const presses = new Set([0, 10, 25]);
+    const ev = run(s, 40, (i) => input({ x: 12, z: 6 }, { phase: presses.has(i) }));
+    expect(ev).toEqual([...presses].map((frame) => ({ frame, e: { type: 'phaseDenied' } })));
+    expect(s.player.pos).toEqual({ x: 3, z: 6 });
+    expect(s.player.phase.cooldown).toBe(0);
+    expect(s.player.invuln).toBe(0);
+    expect(s.link.depth).toBe(60);
+    // once deep enough, the very next press works: nothing was spent
+    s.link.depth = DEEP;
+    s.link.tier = 2;
+    const ok = run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
+    expect(ok.map(({ e }) => e.type)).toEqual(['phase']);
+  });
+
+  it('phase step at tier 2 works and costs no depth', () => {
+    const s = clearState({ x: 3, z: 6 });
+    s.link.depth = 70;
+    s.link.tier = 2;
+    const ev = run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
+    expect(ev.map(({ e }) => e.type)).toEqual(['phase']);
+    expect(s.player.pos.x).toBeCloseTo(8);
+    expect(s.link.depth).toBe(70);
+    expect(s.player.phase.cooldown).toBeCloseTo(2);
+  });
+
+  it('phase-step kill adds gain.phaseKill', () => {
+    const g = content.link.gain;
+    const s = clearState({ x: 3, z: 6 });
+    s.encounter.status = 'fighting';
+    addEnemy(s, { x: 5, z: 6 }, { hp: 10 }); // dies to the step
+    addEnemy(s, { x: 7, z: 6 }); // survives it
+    const before = s.link.depth;
+    const ev = step(s, input({ x: 12, z: 6 }, { phase: true }), DT, content);
+    const died = ev.filter((e) => e.type === 'enemyDied');
+    expect(died).toHaveLength(1);
+    expect(died[0]).toMatchObject({ phase: true });
+    expect(s.link.depth).toBeCloseTo(before + 2 * g.hit + g.phaseKill);
+    // an arc-cutter kill still gives the plain gain.kill
+    const t = clearState();
+    t.encounter.status = 'fighting';
+    addEnemy(t, { x: 9.2, z: 6 }, { hp: 5 });
+    addEnemy(t, { x: 12, z: 9 }); // keeps the fight going
+    const tb = t.link.depth;
+    const tev = step(t, input(RIGHT, { attack: true }), DT, content);
+    expect(tev.find((e) => e.type === 'enemyDied')).not.toHaveProperty('phase');
+    expect(t.link.depth).toBeCloseTo(tb + g.hit + g.kill);
   });
 
   it('phase step at phaseMinTier works and costs no depth', () => {

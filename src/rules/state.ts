@@ -17,6 +17,7 @@ export function createState(content: Content): GameState {
       invuln: 0,
       combo: { step: 0, window: 0, cooldown: 0, queued: false },
       phase: { cooldown: 0 },
+      dodging: [],
     },
     enemies: [],
     projectiles: [],
