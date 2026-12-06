@@ -118,13 +118,15 @@ export function updateLink(s: GameState, dt: number, c: Content): GameEvent[] {
  * Depth gained from what the player did this step: `gain.hit` per arc-cutter or
  * phase-step hit (`gain.finisher` instead for the combo's hit 3), `gain.kill`
  * per kill (`gain.phaseKill` instead for a phase-step kill) and
- * `gain.closeDodge` per close dodge. step() calls it with the step's events, after weapons
+ * `gain.closeDodge` per close dodge. The relic's counter-strike hits and kills
+ * (marked `relic`) give nothing. step() calls it with the step's events, after weapons
  * and enemies. Returns the tier events.
  */
 export function depthFromEvents(s: GameState, events: readonly GameEvent[], c: Content): GameEvent[] {
   const g = c.link.gain;
   let total = 0;
   for (const e of events) {
+    if ((e.type === 'hit' || e.type === 'enemyDied') && e.relic) continue; // the relic's, not the player's
     if (e.type === 'hit') total += e.finisher ? g.finisher : g.hit;
     else if (e.type === 'enemyDied') total += e.phase ? g.phaseKill : g.kill;
     else if (e.type === 'closeDodge') total += g.closeDodge;

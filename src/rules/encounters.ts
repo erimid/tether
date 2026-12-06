@@ -2,6 +2,7 @@
 import type { Content, EnemyKind, GameEvent, GameState, Vec2 } from './types';
 import { createState } from './state';
 import { spawnEnemy } from './enemies';
+import { resetRelic } from './relic';
 
 /** Timer leftovers below this count as zero. */
 const EPS = 1e-9;
@@ -45,6 +46,7 @@ function spawnGroup(s: GameState, group: Group, c: Content): void {
  *   encounter the status becomes 'victory' (`victory`); otherwise the next
  *   encounter's intro starts.
  * - The player at 0 HP gives 'defeat' (`defeat`), unless `settings.godMode`.
+ * - Reaching 'victory' or 'defeat' clears the relic's cooldowns and `forced`.
  * - 'victory' and 'defeat' are final until restart(); step() stops running the
  *   fight then, and this function does nothing.
  * - 'cleared' is not used by the sequence; if set from outside, it is treated
@@ -56,6 +58,7 @@ export function updateEncounters(s: GameState, dt: number, c: Content): GameEven
   if (s.player.hp <= 0 && !s.settings.godMode) {
     enc.status = 'defeat';
     enc.t = 0;
+    resetRelic(s);
     return [{ type: 'defeat' }];
   }
   enc.t += dt;
@@ -89,6 +92,7 @@ export function updateEncounters(s: GameState, dt: number, c: Content): GameEven
         enc.t = 0;
         if (enc.index + 1 >= c.encounters.list.length) {
           enc.status = 'victory';
+          resetRelic(s);
           events.push({ type: 'victory' });
         } else {
           enc.index += 1;
@@ -103,7 +107,8 @@ export function updateEncounters(s: GameState, dt: number, c: Content): GameEven
 
 /**
  * Starts the run again: player (full HP, spawn point, all timers cleared), link
- * (depth at the baseline, tier 0, no pull-away), enemies, projectiles, arena and
+ * (depth at the baseline, tier 0, no pull-away), relic (cooldowns clear, not
+ * forced), enemies, projectiles, arena and
  * encounter (index 0, 'intro') are reset from content. Kept: `settings` (god mode),
  * `time` (so render clocks don't jump back) and `nextId` (ids are never reused).
  */

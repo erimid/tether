@@ -2,7 +2,7 @@
 // What each kind does comes from its sections in enemies.json (see
 // EnemyKindContent): `lunge` = melee rusher, `bolt` + `keepAway` = shooter,
 // `keepAway` alone = hangs back, `jam` = an aura that pulls the link's depth down.
-import type { Content, Enemy, EnemyKind, GameEvent, GameState, Projectile, Vec2 } from './types';
+import type { Content, Enemy, EnemyKind, GameEvent, GameState, HitSource, Projectile, Vec2 } from './types';
 import type { EnemyKindContent } from '../content/index';
 import { hurtPlayer, resolveCollisions, sweepCircle } from './movement';
 import { jamAt } from './link';
@@ -120,6 +120,19 @@ export function startDodges(s: GameState, threats: readonly Threat[], events: re
   for (const t of threats) {
     if (t.hits && t.remaining <= c.link.closeDodgeWindow + EPS && !p.dodging.includes(t.id)) p.dodging.push(t.id);
   }
+}
+
+/**
+ * An attack reaching the player: hurtPlayer, plus whether it `landed` (hurt the
+ * player, was blocked by the relic, or is held for the relic's guard; see
+ * relicTryGuard). A landed attack is spent: a lunge stops, a bolt is gone, and
+ * a close dodge waiting on it is dropped. A hit the relic guarded counts as
+ * landed, not as a miss: the player didn't avoid it.
+ */
+function strikePlayer(s: GameState, damage: number, source: HitSource, c: Content): { events: GameEvent[]; landed: boolean } {
+  const heldBefore = s.relic.held?.length ?? 0;
+  const events = hurtPlayer(s, damage, source, c);
+  return { events, landed: events.length > 0 || (s.relic.held?.length ?? 0) > heldBefore };
 }
 
 /** Close dodges, part 2: attack `id` is over. If a dodge was waiting on it and it missed, that's a `closeDodge`. */
@@ -278,8 +291,8 @@ function melee(s: GameState, e: Enemy, k: EnemyKindContent, dt: number, c: Conte
       e.t = tick(e.t, dt);
       let events: GameEvent[] = [];
       const touching = Math.hypot(p.pos.x - e.pos.x, p.pos.z - e.pos.z) <= e.radius + p.radius;
-      if (touching) events = hurtPlayer(s, L.damage, c);
-      const hurt = events.length > 0;
+      let hurt = false;
+      if (touching) ({ events, landed: hurt } = strikePlayer(s, L.damage, { pos: { ...e.pos }, enemyId: e.id }, c));
       if (hurt || moved < want - 1e-6 || e.t === 0) {
         e.state = 'recover';
         e.t = L.recover;
@@ -408,12 +421,14 @@ export function updateProjectiles(s: GameState, dt: number, c: Content): GameEve
   const events: GameEvent[] = [];
   const p = s.player;
   s.projectiles = s.projectiles.filter((pr) => {
+    const from = { ...pr.pos };
     pr.pos.x += pr.vel.x * dt;
     pr.pos.z += pr.vel.z * dt;
     pr.life -= dt;
     if (Math.hypot(pr.pos.x - p.pos.x, pr.pos.z - p.pos.z) <= p.radius + pr.radius && p.invuln <= 0) {
-      const hurt = hurtPlayer(s, pr.damage, c);
-      events.push(...hurt, ...endAttack(s, pr.id, hurt.length > 0));
+      // the source is where the bolt was at the start of the step: the side it came from
+      const hit = strikePlayer(s, pr.damage, { pos: from }, c);
+      events.push(...hit.events, ...endAttack(s, pr.id, hit.landed));
       return false;
     }
     const r = pr.radius;

@@ -60,7 +60,7 @@ describe('tier effects', () => {
 
   it('tier 2 takes 25% less damage from a 20-damage hit', () => {
     const s = fight(AT[2]);
-    const ev = hurtPlayer(s, 20, content);
+    const ev = hurtPlayer(s, 20, undefined, content);
     expect(ev[0]).toEqual({ type: 'playerHurt', damage: 15 });
     expect(s.player.hp).toBe(85);
     // depth loss follows the damage actually taken

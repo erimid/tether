@@ -2,6 +2,7 @@
 // modules (encounters.ts restart) can use it without an import cycle.
 import type { Content, GameState } from './types';
 import { freshLink } from './link';
+import { freshRelic } from './relic';
 
 export function createState(content: Content): GameState {
   const pc = content.player;
@@ -22,6 +23,7 @@ export function createState(content: Content): GameState {
     enemies: [],
     projectiles: [],
     link: freshLink(content),
+    relic: freshRelic(),
     encounter: { index: 0, status: 'intro', t: 0 },
     arena: {
       w: pc.arena.w,

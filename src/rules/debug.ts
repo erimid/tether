@@ -6,6 +6,7 @@ import type { Content, EnemyKind, GameEvent, GameState, Vec2 } from './types';
 import { spawnEnemy } from './enemies';
 import { resolveCollisions } from './movement';
 import { addDepth } from './link';
+import { resetRelic } from './relic';
 
 /** Spawns `kind` at `pos`, moved inside the arena and clear of the pillars. */
 export function debugSpawn(s: GameState, kind: EnemyKind, pos: Vec2, c: Content): void {
@@ -36,7 +37,8 @@ export function debugKillAll(s: GameState): GameEvent[] {
  * Jumps to encounter `n` (0-based, clamped to the list): clears the room and
  * spawns it on the next step. HP is kept; a run that had ended is back on (a
  * downed player gets full HP so it isn't lost again at once). The link starts
- * over like a fresh run: depth at the baseline, any pull-away over. Returns the
+ * over like a fresh run: depth at the baseline, any pull-away over, the relic's
+ * cooldowns clear and no longer forced. Returns the
  * tier events (and `pullAwayEnd` if one was running).
  */
 export function debugJumpTo(s: GameState, n: number, c: Content): GameEvent[] {
@@ -47,9 +49,18 @@ export function debugJumpTo(s: GameState, n: number, c: Content): GameEvent[] {
   s.encounter = { index: Math.min(last, Math.max(0, Math.floor(n))), status: 'intro', t: c.encounters.introDuration };
   const pulling = s.link.pullAway > 0;
   s.link.pullAway = 0;
+  resetRelic(s);
   const events = addDepth(s, c.link.baseline - s.link.depth, c);
   if (pulling) events.push({ type: 'pullAwayEnd' });
   return events;
+}
+
+/**
+ * Forces the relic on (it guards and counter-strikes at any depth, with the
+ * cooldowns of depth 90 below Tier 3) or back off (it acts only at Tier 3).
+ */
+export function debugForceRelic(s: GameState, on: boolean): void {
+  s.relic.forced = on;
 }
 
 export function debugSetHp(s: GameState, hp: number): void {

@@ -80,12 +80,33 @@ export interface LinkState {
   pullAway: number;
 }
 
+/** Where a hit on the player came from: the attacker (or bolt) position, and the attacker's id when known. */
+export interface HitSource {
+  pos: Vec2;
+  enemyId?: number;
+}
+
+/**
+ * The relic (Tier 3, or `forced` from the debug panel). `guardCd`, `counterCd`:
+ * seconds until it can block a hit / counter-strike again (0 = ready).
+ * `held`: only inside one step() while hits are landing, the hits from in front
+ * of the player waiting to see whether a hit from outside the facing claims the
+ * guard first (see relic.ts). Never present between steps.
+ */
+export interface RelicState {
+  guardCd: number;
+  counterCd: number;
+  forced: boolean;
+  held?: { damage: number; source?: HitSource }[];
+}
+
 export interface GameState {
   time: number;
   player: Player;
   enemies: Enemy[];
   projectiles: Projectile[];
   link: LinkState;
+  relic: RelicState;
   /** `reinforced`: reinforcement groups already sent in the current encounter (absent = none yet). */
   encounter: { index: number; status: 'intro' | 'fighting' | 'cleared' | 'victory' | 'defeat'; t: number; reinforced?: number };
   arena: { w: number; d: number; pillars: { pos: Vec2; r: number }[] };
@@ -95,11 +116,11 @@ export interface GameState {
 
 export type GameEvent =
   | { type: 'swing'; step: 1 | 2 | 3 }
-  /** `finisher`: the arc cutter's combo hit 3 */
-  | { type: 'hit'; targetId: number; damage: number; pos: Vec2; finisher?: true }
+  /** `finisher`: the arc cutter's combo hit 3; `relic`: the relic's counter-strike, not the player */
+  | { type: 'hit'; targetId: number; damage: number; pos: Vec2; finisher?: true; relic?: true }
   | { type: 'playerHurt'; damage: number }
-  /** `phase`: killed by the phase step */
-  | { type: 'enemyDied'; id: number; kind: EnemyKind; pos: Vec2; phase?: true }
+  /** `phase`: killed by the phase step; `relic`: killed by the relic's counter-strike */
+  | { type: 'enemyDied'; id: number; kind: EnemyKind; pos: Vec2; phase?: true; relic?: true }
   | { type: 'telegraph'; id: number; kind: EnemyKind; duration: number }
   | { type: 'dash' }
   | { type: 'phase'; from: Vec2; to: Vec2 }
@@ -110,6 +131,10 @@ export type GameEvent =
   /** the link reached a new tier; one event per threshold crossed, in order */
   | { type: 'tierUp'; tier: 1 | 2 | 3 }
   | { type: 'tierDown'; tier: 0 | 1 | 2 }
+  /** the relic blocked a hit: `pos` the player, `from` where the hit came from */
+  | { type: 'relicGuard'; pos: Vec2; from: Vec2 }
+  /** the relic struck enemy `targetId` (its `hit` / `enemyDied` follow, marked `relic`) */
+  | { type: 'relicCounter'; targetId: number; from: Vec2; to: Vec2 }
   | { type: 'pullAwayStart' }
   | { type: 'pullAwayEnd' }
   | { type: 'encounterStart'; index: number }
