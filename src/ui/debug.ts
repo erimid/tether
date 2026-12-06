@@ -45,7 +45,6 @@ type TunedKey = (typeof TUNED)[number];
 /** Values the state copies when something is created: their edits apply from then on. */
 function tuningNote(file: TunedKey, path: string): string {
   if (file === 'link' && (path === 'max' || path.startsWith('tiers.'))) return 'applies now';
-  if (file === 'link' && path === 'baseline') return 'next restart';
   if (file === 'enemies' && (path === 'spawnDuration' || /\.(hp|radius)$/.test(path))) return 'next spawn';
   return '';
 }
