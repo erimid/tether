@@ -55,12 +55,12 @@ describe('enemies content', () => {
     expect(k.rusher.lunge).toMatchObject({ triggerRange: 2.2, windup: 0.5, distance: 3, damage: 8, recover: 0.6 });
     expect(k.shooter).toMatchObject({ hp: 25, speed: 3, keepAway: { min: 5, max: 7 } });
     expect(k.shooter.bolt).toMatchObject({ windup: 0.6, speed: 9, damage: 5, cooldown: 2.2 });
-    expect(k.jammer).toMatchObject({ hp: 30, speed: 2, keepAway: { min: 4, max: 6 }, jam: { radius: 6.5, perSec: 14 } });
+    expect(k.jammer).toMatchObject({ hp: 30, speed: 2, keepAway: { min: 4, max: 6 }, jam: { radius: 6.5 } });
     // the jammer reaches further than it stands off, so it jams unless the player backs right away or kills it
     expect(k.jammer.jam!.radius).toBeGreaterThan(k.jammer.keepAway!.max);
     expect(k.jammer.lunge).toBeUndefined();
     expect(k.jammer.bolt).toBeUndefined();
-    expect(k.elite).toMatchObject({ hp: 300, speed: 3.5, knockbackTaken: 0.3, jam: { radius: 3.5, perSec: 13 } });
+    expect(k.elite).toMatchObject({ hp: 300, speed: 3.5, knockbackTaken: 0.3, jam: { radius: 3.5 } });
     expect(k.elite.lunge).toMatchObject({ windup: 0.6, damage: 20 });
   });
 
@@ -101,7 +101,7 @@ describe('spawning', () => {
     const ev = run(s, 0.75);
     expect(inPillar.pos).toEqual({ x: 4.2, z: 6 });
     expect(jam.pos).toEqual({ x: 9, z: 6 });
-    expect(s.link.value).toBe(100);
+    expect(s.link.depth).toBe(content.link.baseline);
     expect(ofType(ev, 'telegraph')).toHaveLength(0);
     run(s, 0.1);
     expect(inPillar.state).not.toBe('spawning');
@@ -268,16 +268,16 @@ describe('shooter', () => {
 });
 
 describe('jammer and elite', () => {
-  it('jammer drains link only inside radius 6.5', () => {
+  it('jammer pulls depth down (loss.jammerPerSec, 10/s) only inside radius 6.5', () => {
     const s = fightState({ x: 8, z: 6 });
     const j = add(s, 'jammer', { x: 8 + 6.4, z: 6 });
     updateEnemies(s, DT, content);
-    expect(s.link.value).toBeCloseTo(100 - 14 * DT);
+    expect(s.link.depth).toBeCloseTo(20 - 10 * DT);
 
     const s2 = fightState({ x: 8, z: 6 });
     add(s2, 'jammer', { x: 8 + 6.7, z: 6 });
     updateEnemies(s2, DT, content);
-    expect(s2.link.value).toBe(100);
+    expect(s2.link.depth).toBe(20);
     expect(j.state).toBe('chase');
   });
 
@@ -291,18 +291,18 @@ describe('jammer and elite', () => {
     expect(dist(j.pos, s.player.pos)).toBeLessThanOrEqual(6 + 0.05);
   });
 
-  it('elite jams within radius 3.5 at 13/s and lunges after a 0.6s telegraph for 20', () => {
+  it('elite jams within radius 3.5 at 10/s and lunges after a 0.6s telegraph for 20', () => {
     const s = fightState({ x: 8, z: 6 });
     const el = add(s, 'elite', { x: 10.5, z: 6 });
     updateEnemies(s, DT, content);
-    expect(s.link.value).toBeCloseTo(100 - 13 * DT);
+    expect(s.link.depth).toBeCloseTo(20 - 10 * DT);
 
     const s2 = fightState({ x: 8, z: 6 });
     const el2 = add(s2, 'elite', { x: 8 + 3.8, z: 6 });
     el2.state = 'recover';
     el2.t = 10; // keep it still
     updateEnemies(s2, DT, content);
-    expect(s2.link.value).toBe(100);
+    expect(s2.link.depth).toBe(20);
 
     const ev = run(s, 3);
     const tele = ofType(ev, 'telegraph');

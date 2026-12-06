@@ -4,12 +4,9 @@
 // A bot sees the game state and produces one InputFrame per 1/60 s step, the
 // same way the keyboard and mouse do. Its skill is a handful of numbers (how
 // often it re-decides, how fast and how reliably it reacts to a telegraph,
-// whether it uses the phase step well, whether it hunts jammers). The low-link
-// input penalties (lag and drift), which live in the input layer in the real
-// game, are applied here too so that a low link costs the bot what it costs a
-// player.
+// whether it uses the phase step well, whether it hunts jammers). Input is
+// never delayed or nudged (there are no low-link penalties since the link rework).
 import { createState, step } from '../../src/rules/step';
-import { controlModifiers } from '../../src/rules/link';
 import type { Content, Enemy, GameEvent, GameState, InputFrame, Vec2 } from '../../src/rules/types';
 
 export const STEP = 1 / 60;
@@ -30,7 +27,7 @@ export interface BotProfile {
   retreatAfterHit: number;
   /** aim error, degrees either way */
   aimErrDeg: number;
-  /** never: no phase step; panic: fires it at whatever is near, now and then; smart: lines up 2+ enemies or closes the gap to a target, and never spends the link into the low band */
+  /** never: no phase step; panic: fires it at whatever is near, now and then; smart: lines up 2+ enemies or closes the gap to a target */
   phase: 'never' | 'panic' | 'smart';
   /** chase: kill jammers first; ignore: fight whatever is nearest */
   jammer: 'chase' | 'ignore';
@@ -81,7 +78,7 @@ export interface EncounterStats {
   damage: number;
   /** the part of `damage` that came from bolts */
   boltDamage: number;
-  /** seconds with the link low */
+  /** seconds with the link too shallow for phase step (below link.json phaseMinTier) */
   lowTime: number;
   phases: number;
   phaseDenied: number;
@@ -111,7 +108,6 @@ class Bot {
   private evadeDir: Vec2 = { x: 0, z: 0 };
   private pending: { at: number; until: number; dir: Vec2; dash: boolean }[] = [];
   private nextPanicPhase = 0;
-  private lagQueue: InputFrame[] = [];
   private retreatUntil = 0;
 
   constructor(
@@ -198,7 +194,7 @@ class Bot {
 
     // phase step
     const ps = w.phaseStep;
-    const ready = pl.phase.cooldown === 0 && s.link.value >= ps.cost && !s.link.low;
+    const ready = pl.phase.cooldown === 0 && s.link.tier >= this.c.link.phaseMinTier;
     if (!ready || this.p.phase === 'never') return;
     const hittable = s.enemies.filter((e) => e.state !== 'dead' && e.state !== 'spawning');
     const hitsAlong = (dir: Vec2): number => {
@@ -206,8 +202,6 @@ class Bot {
       return hittable.filter((e) => segDist(e.pos, pl.pos, end) - e.radius <= ps.pathRadius).length;
     };
     if (this.p.phase === 'smart') {
-      // a careful player doesn't spend the link into the low band (which locks specials and adds drift)
-      if (s.link.value - ps.cost < this.c.link.low.threshold) return;
       let best: { dir: Vec2; n: number } | null = null;
       for (const e of hittable) {
         const dir = unit(sub(e.pos, pl.pos));
@@ -263,15 +257,7 @@ class Bot {
       this.wantPhase = null;
     }
 
-    // low-link penalties, as the input layer applies them
-    const mods = controlModifiers(s, this.c);
-    let m = { x: move.x + mods.drift.x, z: move.z + mods.drift.z };
-    if (len(m) > 1) m = unit(m);
-    const out: InputFrame = { move: m, aim, attack: this.attack, dash, phase };
-    const lagSteps = Math.round(mods.inputLag / STEP);
-    this.lagQueue.push(out);
-    while (this.lagQueue.length > lagSteps + 1) this.lagQueue.shift();
-    return this.lagQueue.length > lagSteps ? this.lagQueue[0] : { move: { x: 0, z: 0 }, aim, attack: false, dash: false, phase: false };
+    return { move, aim, attack: this.attack, dash, phase };
   }
 }
 
@@ -296,7 +282,7 @@ export function runOnce(c: Content, profile: BotProfile, seed: number, maxSecond
     if (fighting) {
       st.reached = true;
       st.time += STEP;
-      if (s.link.low) st.lowTime += STEP;
+      if (s.link.tier < c.link.phaseMinTier) st.lowTime += STEP;
     }
     for (const ev of events) {
       if (ev.type === 'playerHurt') {

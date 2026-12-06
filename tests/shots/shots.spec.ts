@@ -181,7 +181,7 @@ test('resizing mid-fight keeps the view at most 16:9 and on screen', async ({ pa
 // Uses the `?showcase` hooks (src/debug/showcase.ts): god mode, one enemy of each
 // kind, `window.__tether` for the live state and an event log, and `freezeOn`
 // to stop the sim on the step an event happened so the shot catches it.
-type Tether = { state: { player: { pos: { x: number; z: number } }; link: { value: number } }; log: { type: string }[] };
+type Tether = { state: { player: { pos: { x: number; z: number } }; link: { depth: number; tier: number } }; log: { type: string }[] };
 const tether = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as unknown as { __tether: Tether }).__tether);
 
@@ -229,12 +229,13 @@ test('a swing (left click toward the rusher)', async ({ page }) => {
 
 test('a phase step (E toward the mouse)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/?showcase&freezeOn=phase');
+  // phase step needs a Deep link (tier 2); held there, or the showcase jammer would pull it down
+  await page.goto('/?showcase&freezeOn=phase&link=80&holdLink');
   await page.waitForTimeout(1200);
   const c = await viewCentre(page);
   await page.mouse.move(c.x + 260, c.y - 60);
   const before = (await tether(page)).state;
-  expect(before.link.value).toBeGreaterThan(35);
+  expect(before.link.tier).toBeGreaterThanOrEqual(2);
   await page.keyboard.press('KeyE');
   await page.waitForFunction(() => (window as unknown as { __tether: Tether }).__tether.log.some((e) => e.type === 'phase'));
   await page.waitForTimeout(150);
@@ -243,21 +244,21 @@ test('a phase step (E toward the mouse)', async ({ page }) => {
   await page.screenshot({ path: 'screenshots/input-phase-1280x720.png' });
 });
 
-test('low link: drift moves the player, phase step is denied once per press', async ({ page }) => {
+test('shallow link: input is never nudged, phase step is refused once per press', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/?showcase=lowlink');
+  await page.goto('/?showcase&link=20');
   await page.waitForTimeout(300);
   const start = (await tether(page)).state.player.pos;
   await page.waitForTimeout(1500);
-  const drifted = (await tether(page)).state.player.pos;
-  // no key held, yet the low-link drift has nudged the player
-  expect(Math.hypot(drifted.x - start.x, drifted.z - start.z)).toBeGreaterThan(0.2);
+  const after = (await tether(page)).state.player.pos;
+  // no key held: no drift (enemies may jostle the replica a little, never steer it)
+  expect(Math.hypot(after.x - start.x, after.z - start.z)).toBeLessThan(0.2);
   await page.keyboard.press('KeyE');
   await page.waitForTimeout(400);
   const t = await tether(page);
   expect(t.log.filter((e) => e.type === 'phaseDenied')).toHaveLength(1);
   expect(t.log.filter((e) => e.type === 'phase')).toHaveLength(0);
-  await page.screenshot({ path: 'screenshots/input-lowlink-1280x720.png' });
+  await page.screenshot({ path: 'screenshots/input-shallow-1280x720.png' });
 });
 
 // ---- feel and readability (Task 8) ---------------------------------------------
@@ -299,14 +300,6 @@ test('a hit: white flash, spark and hit-stop (visual only)', async ({ page }) =>
   await page.waitForTimeout(400);
   await page.screenshot({ path: 'screenshots/fx-hit-1280x720.png' });
   expect(errors).toEqual([]);
-});
-
-test('low link in the fuzz penalty mode: edge static and loss of colour', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/?showcase=lowlink&penalty=fuzz');
-  await page.waitForTimeout(2500);
-  await expect(page.locator('.fx-overlay > div').first()).toBeVisible();
-  await page.screenshot({ path: 'screenshots/fx-lowlink-fuzz-1280x720.png' });
 });
 
 test('ship pulling away: edge pulse and flickering cabin lights', async ({ page }) => {

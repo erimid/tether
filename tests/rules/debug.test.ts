@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { loadContent } from '../../src/content/index';
 import { createState, step } from '../../src/rules/step';
-import { debugJumpTo, debugKillAll, debugSetHp, debugSetLink, debugSpawn, syncTuning } from '../../src/rules/debug';
-import { updateLink } from '../../src/rules/link';
+import { debugJumpTo, debugKillAll, debugSetDepth, debugSetHp, debugSpawn, syncTuning } from '../../src/rules/debug';
+import { startPullAway } from '../../src/rules/link';
 import type { InputFrame } from '../../src/rules/types';
 
 const idle: InputFrame = { move: { x: 0, z: 0 }, aim: { x: 0, z: 0 }, attack: false, dash: false, phase: false };
@@ -51,25 +51,43 @@ describe('debug actions', () => {
     expect(s.encounter.index).toBe(c.encounters.list.length - 1);
   });
 
-  it('HP and link sliders clamp', () => {
+  it('HP and depth sliders clamp; the depth slider returns tier events', () => {
     const c = loadContent();
     const s = createState(c);
     debugSetHp(s, 9999);
     expect(s.player.hp).toBe(s.player.maxHp);
-    debugSetLink(s, -3);
-    expect(s.link.value).toBe(0);
+    expect(debugSetDepth(s, 95, c)).toEqual([
+      { type: 'tierUp', tier: 1 },
+      { type: 'tierUp', tier: 2 },
+      { type: 'tierUp', tier: 3 },
+    ]);
+    expect(debugSetDepth(s, 999, c)).toEqual([]);
+    expect(s.link.depth).toBe(100);
+    debugSetDepth(s, -3, c);
+    expect(s.link.depth).toBe(0);
+    expect(s.link.tier).toBe(0);
   });
 
-  it('tuning link.max applies at once (state copy synced, value clamped)', () => {
+  it('a debug jump puts the link back at the baseline, tier 0, with no pull-away', () => {
     const c = loadContent();
     const s = createState(c);
+    debugSetDepth(s, 95, c);
+    startPullAway(s, 10);
+    const ev = debugJumpTo(s, 2, c);
+    expect(ev).toEqual([{ type: 'tierDown', tier: 2 }, { type: 'tierDown', tier: 1 }, { type: 'tierDown', tier: 0 }, { type: 'pullAwayEnd' }]);
+    expect(s.link).toEqual({ depth: 20, tier: 0, pullAway: 0 });
+  });
+
+  it('tuning link.max and the tier thresholds applies at once (depth clamped, tier follows)', () => {
+    const c = loadContent();
+    const s = createState(c);
+    debugSetDepth(s, 80, c);
+    expect(s.link.tier).toBe(2);
     c.link.max = 60;
-    syncTuning(s, c);
-    expect(s.link.max).toBe(60);
-    expect(s.link.value).toBe(60);
-    c.link.max = 150;
-    syncTuning(s, c);
-    for (let i = 0; i < 60 * 20; i++) updateLink(s, 1 / 60, c);
-    expect(s.link.value).toBeCloseTo(150);
+    expect(syncTuning(s, c)).toEqual([{ type: 'tierDown', tier: 1 }]);
+    expect(s.link.depth).toBe(60);
+    c.link.max = 100;
+    c.link.tiers = [10, 20, 30];
+    expect(syncTuning(s, c)).toEqual([{ type: 'tierUp', tier: 2 }, { type: 'tierUp', tier: 3 }]);
   });
 });

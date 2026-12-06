@@ -1,7 +1,7 @@
 // Enemy behaviour (rusher, shooter, jammer, elite) and enemy projectiles.
 // What each kind does comes from its sections in enemies.json (see
 // EnemyKindContent): `lunge` = melee rusher, `bolt` + `keepAway` = shooter,
-// `keepAway` alone = hangs back, `jam` = link-draining aura.
+// `keepAway` alone = hangs back, `jam` = an aura that pulls the link's depth down.
 import type { Content, Enemy, EnemyKind, GameEvent, GameState, Projectile, Vec2 } from './types';
 import type { EnemyKindContent } from '../content/index';
 import { hurtPlayer, resolveCollisions, sweepCircle } from './movement';
@@ -49,7 +49,8 @@ export function spawnEnemy(s: GameState, kind: EnemyKind, pos: Vec2, c: Content)
  * - Dead enemies are removed first (their `enemyDied` event has already gone out).
  * - `spawning` enemies only count down; when the timer ends they start chasing
  *   from the next step. They don't move, jam, attack or collide.
- * - Active enemies with `jam` drain the link (jamAt) while the player is in range.
+ * - Active enemies with `jam` pull the link's depth down (jamAt, link.json
+ *   `loss.jammerPerSec`) while the player is in range.
  * - Melee (`lunge`): chase -> windup (telegraph) -> attack (swept lunge, contact
  *   damage at most once) -> recover -> chase. A lunge stops at the first wall or
  *   pillar, and ends early when it hurts the player. An invulnerable player is
@@ -76,8 +77,8 @@ export function updateEnemies(s: GameState, dt: number, c: Content): GameEvent[]
       continue;
     }
     const k = c.enemies.kinds[e.kind];
-    if (k.jam) jamAt(s, e.pos, k.jam.radius, k.jam.perSec, dt);
-    if (k.lunge) events.push(...melee(s, e, k, dt));
+    if (k.jam) events.push(...jamAt(s, e.pos, k.jam.radius, c.link.loss.jammerPerSec, dt, c));
+    if (k.lunge) events.push(...melee(s, e, k, dt, c));
     else events.push(...ranged(s, e, k, dt));
   }
 
@@ -136,7 +137,7 @@ function walk(s: GameState, e: Enemy, dir: Vec2, distance: number, ahead = dista
   resolveCollisions(s, e.pos, e.radius);
 }
 
-function melee(s: GameState, e: Enemy, k: EnemyKindContent, dt: number): GameEvent[] {
+function melee(s: GameState, e: Enemy, k: EnemyKindContent, dt: number, c: Content): GameEvent[] {
   const L = k.lunge!;
   const p = s.player;
   const { d, dir } = toPlayer(s, e);
@@ -166,7 +167,7 @@ function melee(s: GameState, e: Enemy, k: EnemyKindContent, dt: number): GameEve
       e.t = tick(e.t, dt);
       let events: GameEvent[] = [];
       const touching = Math.hypot(p.pos.x - e.pos.x, p.pos.z - e.pos.z) <= e.radius + p.radius;
-      if (touching) events = hurtPlayer(s, L.damage);
+      if (touching) events = hurtPlayer(s, L.damage, c);
       if (events.length > 0 || moved < want - 1e-6 || e.t === 0) {
         e.state = 'recover';
         e.t = L.recover;
@@ -284,7 +285,7 @@ function separate(s: GameState): void {
  * invulnerable player (dash, phase step) lets it pass. A bolt is also removed
  * when it touches a wall or a pillar, or when its `life` runs out.
  */
-export function updateProjectiles(s: GameState, dt: number, _c: Content): GameEvent[] {
+export function updateProjectiles(s: GameState, dt: number, c: Content): GameEvent[] {
   const events: GameEvent[] = [];
   const p = s.player;
   s.projectiles = s.projectiles.filter((pr) => {
@@ -292,7 +293,7 @@ export function updateProjectiles(s: GameState, dt: number, _c: Content): GameEv
     pr.pos.z += pr.vel.z * dt;
     pr.life -= dt;
     if (Math.hypot(pr.pos.x - p.pos.x, pr.pos.z - p.pos.z) <= p.radius + pr.radius && p.invuln <= 0) {
-      events.push(...hurtPlayer(s, pr.damage));
+      events.push(...hurtPlayer(s, pr.damage, c));
       return false;
     }
     const r = pr.radius;

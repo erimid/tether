@@ -1,6 +1,7 @@
 // A fresh game state built from content. Kept apart from step.ts so that rule
 // modules (encounters.ts restart) can use it without an import cycle.
 import type { Content, GameState } from './types';
+import { freshLink } from './link';
 
 export function createState(content: Content): GameState {
   const pc = content.player;
@@ -19,7 +20,7 @@ export function createState(content: Content): GameState {
     },
     enemies: [],
     projectiles: [],
-    link: { value: content.link.max, max: content.link.max, pullAway: 0, low: false },
+    link: freshLink(content),
     encounter: { index: 0, status: 'intro', t: 0 },
     arena: {
       w: pc.arena.w,
@@ -27,6 +28,6 @@ export function createState(content: Content): GameState {
       pillars: pc.arena.pillars.map((p) => ({ pos: { ...p.pos }, r: p.r })),
     },
     nextId: 1,
-    settings: { penalty: 'drift', godMode: false },
+    settings: { godMode: false },
   };
 }

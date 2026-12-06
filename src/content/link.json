@@ -1,19 +1,18 @@
 {
   "max": 100,
-  "regen": 8,
-  "low": {
-    "threshold": 25,
-    "restoreAt": 35
-  },
-  "pullAway": {
-    "drainPerSec": 8,
-    "duration": 10
-  },
-  "penalties": {
-    "drift": {
-      "inputLag": 0.08,
-      "wobble": 0.15,
-      "wobbleHz": 0.25
-    }
-  }
+  "baseline": 20,
+  "tiers": [33, 66, 90],
+  "gain": { "hit": 2, "finisher": 4, "kill": 5, "phaseKill": 6, "closeDodge": 10 },
+  "loss": { "perDamage": 0.6, "jammerPerSec": 10 },
+  "settleTowardBaselinePerSec": 3,
+  "pullAway": { "duration": 10, "sinkPerSec": 4, "cap": 50 },
+  "tierMods": [
+    { "moveSpeed": 1.0, "attackSpeed": 1.0, "damageTaken": 1.0, "regenPerSec": 0, "finisherDamage": 1.0 },
+    { "moveSpeed": 1.12, "attackSpeed": 1.12, "damageTaken": 0.85, "regenPerSec": 0, "finisherDamage": 1.0 },
+    { "moveSpeed": 1.2, "attackSpeed": 1.2, "damageTaken": 0.75, "regenPerSec": 2, "finisherDamage": 1.3 },
+    { "moveSpeed": 1.25, "attackSpeed": 1.25, "damageTaken": 0.7, "regenPerSec": 3, "finisherDamage": 1.4 }
+  ],
+  "phaseMinTier": 2,
+  "closeDodgeWindow": 0.15,
+  "relic": { "guardCooldown": [6, 3], "counterCooldown": [4, 2], "counterDamage": 20, "counterRange": 2.2 }
 }

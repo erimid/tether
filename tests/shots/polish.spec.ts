@@ -45,12 +45,12 @@ for (const size of SIZES) {
   });
 }
 
-test(`polish ${TAG}: low link at 1280x720`, async ({ page }) => {
+test(`polish ${TAG}: deep link at 1280x720`, async ({ page }) => {
   const size = { width: 1280, height: 720 };
   await page.setViewportSize(size);
-  await page.goto('/?showcase=lowlink');
+  await page.goto('/?showcase&link=95&holdLink');
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: shot('lowlink', size) });
+  await page.screenshot({ path: shot('deeplink', size) });
 });
 
 test(`polish ${TAG}: save code page fits at 1024x600`, async ({ page }) => {
@@ -125,20 +125,6 @@ if (TAG !== 'before') {
     await page.screenshot({ path: shot('cleared', size) });
     await expectInside(page, ['.hud__toast', '.meter__delta'], size);
     expect(errors).toEqual([]);
-  });
-
-  test('polish: the low-link switch is one sharp beat', async ({ page }) => {
-    const size = { width: 1280, height: 720 };
-    await page.setViewportSize(size);
-    await page.goto('/?showcase&link=60');
-    await page.waitForTimeout(1500);
-    await expect(page.locator('.hud__warn')).toBeHidden();
-    await page.evaluate(() => {
-      (window as unknown as Live).__tether.state.link.value = 8;
-    });
-    await expect(page.locator('.hud__warn')).toBeVisible();
-    await expect(page.locator('.hud')).toHaveAttribute('data-low', 'true');
-    await page.screenshot({ path: shot('lowlink-switch', size) });
   });
 
   test('polish: pause menu (with Reduce flashing) fits at 1024x600', async ({ page }) => {

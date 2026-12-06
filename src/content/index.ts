@@ -28,22 +28,48 @@ export interface PlayerContent {
   arena: { w: number; d: number; pillars: PillarContent[] };
 }
 
-/** The link meter, a combat resource. All rates are per second. */
+/** Per-tier multipliers on the base numbers (player.json, weapons.json). Tier 0 is plain human. */
+export interface TierModsContent {
+  moveSpeed: number;
+  attackSpeed: number;
+  /** multiplies damage the replica takes (0.7 = 30% less) */
+  damageTaken: number;
+  /** HP regained per second while fighting */
+  regenPerSec: number;
+  finisherDamage: number;
+}
+
+/**
+ * The link: how deeply the captain is in the replica's body, a depth from 0 to
+ * `max`. Fighting well (`gain`) takes you deeper; damage and jammers (`loss`)
+ * pull you out. Rates are per second. Depth reaches a tier at each of `tiers`
+ * (tier = how many thresholds are at or below the depth, 0-3).
+ */
 export interface LinkContent {
   max: number;
-  /** link regained per second (paused during a pull-away) */
-  regen: number;
-  /** link counts as "low" below `threshold`, and stops being low at `restoreAt` or above */
-  low: { threshold: number; restoreAt: number };
-  /** ship pulling away: drains `drainPerSec` for `duration` seconds, regen paused */
-  pullAway: { drainPerSec: number; duration: number };
+  /** where every run (and restart) starts, and what depth eases toward between waves */
+  baseline: number;
+  /** depth at which tiers 1, 2 and 3 start, rising, each above 0 and at most `max` */
+  tiers: [number, number, number];
+  /** depth gained per arc-cutter hit, combo finisher hit, kill, phase-step kill and close dodge */
+  gain: { hit: number; finisher: number; kill: number; phaseKill: number; closeDodge: number };
+  /** depth lost per point of damage taken, and per second inside a jammer field */
+  loss: { perDamage: number; jammerPerSec: number };
+  /** between waves (encounter 'intro' or 'cleared'), depth eases toward `baseline` at this rate */
+  settleTowardBaselinePerSec: number;
+  /** ship pulling away: for `duration` s depth sinks `sinkPerSec` and can't go above `cap` */
+  pullAway: { duration: number; sinkPerSec: number; cap: number };
+  /** one entry per tier, 0 to 3 */
+  tierMods: [TierModsContent, TierModsContent, TierModsContent, TierModsContent];
+  /** lowest tier at which phase step is available */
+  phaseMinTier: number;
+  /** a dash or phase step this many seconds before an attack lands counts as a close dodge */
+  closeDodgeWindow: number;
   /**
-   * Low-link penalties for the "drift" mode: `inputLag` seconds of extra input lag
-   * and a slow wobble of up to `wobble` (move-input units) cycling at `wobbleHz`.
-   * "lockSpecials" only locks specials; "fuzz" scales a 0-1 visual fuzz by how low
-   * the link is. Specials are locked whenever the link is low, in every mode.
+   * The relic at tier 3. Cooldown pairs are [at depth tiers[2], at depth max],
+   * interpolated linearly. `counterRange` reaches to the enemy's edge.
    */
-  penalties: { drift: { inputLag: number; wobble: number; wobbleHz: number } };
+  relic: { guardCooldown: [number, number]; counterCooldown: [number, number]; counterDamage: number; counterRange: number };
 }
 
 /** Player weapons. Distances in units, times in seconds. */
@@ -65,7 +91,8 @@ export interface WeaponsContent {
     finisherKnockback: number;
   };
   /**
-   * A short teleport toward the aim point: `distance` units, costs `cost` link,
+   * A short teleport toward the aim point: `distance` units (`cost` is no longer
+   * spent since the link rework and goes in its Task 2),
    * deals `damage` to enemies within `pathRadius` of the path (plus their radius),
    * then `invuln` seconds of invulnerability. `cooldown` counts from the step.
    * A step that would travel less than `minTravel` (blocked by a wall or pillar,
@@ -97,7 +124,7 @@ export const ENEMY_KINDS: readonly EnemyKindName[] = ['rusher', 'shooter', 'jamm
  *   start `cooldown` s after the shot.
  * - `keepAway`: walk to stay between `min` and `max` units (centre to centre)
  *   from the player. Without `lunge` or `keepAway` the enemy just walks at the player.
- * - `jam`: drains `perSec` link per second while the player is within `radius`.
+ * - `jam`: pulls the link's depth down (link.json `loss.jammerPerSec`) while the player is within `radius`.
  * `knockbackTaken` scales knockback from the player's weapons (1 = full, 0.3 = 30%).
  */
 export interface EnemyKindContent {
@@ -109,7 +136,7 @@ export interface EnemyKindContent {
   lunge?: { triggerRange: number; windup: number; distance: number; duration: number; damage: number; recover: number };
   bolt?: { windup: number; speed: number; damage: number; cooldown: number; radius: number; life: number };
   keepAway?: { min: number; max: number };
-  jam?: { radius: number; perSec: number };
+  jam?: { radius: number };
 }
 
 export interface EnemiesContent {
@@ -174,12 +201,6 @@ export interface FxContent {
   windup: { crouch: number; flare: number; flareFloor: number; pulseHz: number };
   /** jammer aura ring: base opacity, extra while the replica stands inside, pulse rate */
   aura: { opacity: number; insideBoost: number; pulseHz: number };
-  /**
-   * Low-link screen-edge fuzz. `reach`: how far toward the centre it comes at
-   * full strength (0-1); `desaturate` 0-1; `otherModesScale`: strength when the
-   * penalty mode is not "fuzz" (there it is only a warning, not the penalty).
-   */
-  linkFuzz: { reach: number; desaturate: number; blurPx: number; noiseOpacity: number; easeSec: number; otherModesScale: number };
   /** ship pulling away: edge pulse rate and strength, and how deep the cabin lights dip (0-1) */
   pullAway: { pulseHz: number; edgeOpacity: number; flickerDepth: number };
 }
@@ -244,8 +265,6 @@ export interface AudioContent {
   swing: AudioLayer[][];
   sounds: Record<SoundName, AudioLayer[]>;
   windup: Record<EnemyKindName, AudioLayer[]>;
-  /** low-link warning loop */
-  drone: { freq: number; detune: number; wobbleHz: number; wobbleDepth: number; cutoff: number; gain: number; fadeIn: number; fadeOut: number };
   /** pull-away alarm loop */
   alarm: { freq: number; freqHigh: number; pulseHz: number; cutoff: number; gain: number; fadeIn: number; fadeOut: number };
 }
@@ -366,33 +385,69 @@ function validatePlayer(raw: unknown): PlayerContent {
 }
 
 function validateLink(raw: unknown): LinkContent {
-  const r = new Reader('link.json', raw);
+  const file = 'link.json';
+  const r = new Reader(file, raw);
   const max = r.num('max', { positive: true });
-  const threshold = r.num('low.threshold', { min: 0 });
-  const restoreAt = r.num('low.restoreAt', { min: 0 });
-  if (threshold > max) {
-    throw new ContentError('link.json', `field "low.threshold" must be at most max (${max}) (got ${threshold})`);
+  const atMostMax = (p: string, opts: { min?: number; positive?: boolean } = { min: 0 }): number => {
+    const v = r.num(p, opts);
+    if (v > max) throw new ContentError(file, `field "${p}" must be at most max (${max}) (got ${v})`);
+    return v;
+  };
+  const tierList = r.arr('tiers');
+  if (tierList.length !== 3) throw new ContentError(file, `field "tiers" must list exactly 3 thresholds (got ${tierList.length})`);
+  const tiers = tierList.map((_, i) => atMostMax(`tiers.${i}`, { positive: true })) as [number, number, number];
+  for (let i = 1; i < 3; i++) {
+    if (tiers[i] <= tiers[i - 1]) {
+      throw new ContentError(file, `field "tiers.${i}" must be greater than tiers.${i - 1} (${tiers[i - 1]}) (got ${tiers[i]})`);
+    }
   }
-  if (restoreAt < threshold || restoreAt > max) {
-    throw new ContentError(
-      'link.json',
-      `field "low.restoreAt" must be between low.threshold (${threshold}) and max (${max}) (got ${restoreAt})`,
-    );
+  const modList = r.arr('tierMods');
+  if (modList.length !== 4) throw new ContentError(file, `field "tierMods" must list exactly 4 tiers, 0 to 3 (got ${modList.length})`);
+  const tierMods = modList.map((_, i) => {
+    const q = `tierMods.${i}`;
+    return {
+      moveSpeed: r.num(`${q}.moveSpeed`, { positive: true }),
+      attackSpeed: r.num(`${q}.attackSpeed`, { positive: true }),
+      damageTaken: r.num(`${q}.damageTaken`, { min: 0 }),
+      regenPerSec: r.num(`${q}.regenPerSec`, { min: 0 }),
+      finisherDamage: r.num(`${q}.finisherDamage`, { min: 0 }),
+    };
+  }) as LinkContent['tierMods'];
+  const phaseMinTier = r.num('phaseMinTier', { min: 0 });
+  if (!Number.isInteger(phaseMinTier) || phaseMinTier > 3) {
+    throw new ContentError(file, `field "phaseMinTier" must be a whole number from 0 to 3 (got ${phaseMinTier})`);
   }
+  const pair = (p: string): [number, number] => {
+    const list = r.arr(p);
+    if (list.length !== 2) throw new ContentError(file, `field "${p}" must list exactly 2 values (got ${list.length})`);
+    return [r.num(`${p}.0`, { min: 0 }), r.num(`${p}.1`, { min: 0 })];
+  };
   return {
     max,
-    regen: r.num('regen', { min: 0 }),
-    low: { threshold, restoreAt },
-    pullAway: {
-      drainPerSec: r.num('pullAway.drainPerSec', { min: 0 }),
-      duration: r.num('pullAway.duration', { min: 0 }),
+    baseline: atMostMax('baseline'),
+    tiers,
+    gain: {
+      hit: r.num('gain.hit', { min: 0 }),
+      finisher: r.num('gain.finisher', { min: 0 }),
+      kill: r.num('gain.kill', { min: 0 }),
+      phaseKill: r.num('gain.phaseKill', { min: 0 }),
+      closeDodge: r.num('gain.closeDodge', { min: 0 }),
     },
-    penalties: {
-      drift: {
-        inputLag: r.num('penalties.drift.inputLag', { min: 0 }),
-        wobble: r.num('penalties.drift.wobble', { min: 0 }),
-        wobbleHz: r.num('penalties.drift.wobbleHz', { min: 0 }),
-      },
+    loss: { perDamage: r.num('loss.perDamage', { min: 0 }), jammerPerSec: r.num('loss.jammerPerSec', { min: 0 }) },
+    settleTowardBaselinePerSec: r.num('settleTowardBaselinePerSec', { min: 0 }),
+    pullAway: {
+      duration: r.num('pullAway.duration', { min: 0 }),
+      sinkPerSec: r.num('pullAway.sinkPerSec', { min: 0 }),
+      cap: atMostMax('pullAway.cap'),
+    },
+    tierMods,
+    phaseMinTier,
+    closeDodgeWindow: r.num('closeDodgeWindow', { min: 0 }),
+    relic: {
+      guardCooldown: pair('relic.guardCooldown'),
+      counterCooldown: pair('relic.counterCooldown'),
+      counterDamage: r.num('relic.counterDamage', { min: 0 }),
+      counterRange: r.num('relic.counterRange', { min: 0 }),
     },
   };
 }
@@ -469,7 +524,7 @@ function validateEnemies(raw: unknown): EnemiesContent {
       out.keepAway = { min, max };
     }
     if (r.has(`${p}.jam`)) {
-      out.jam = { radius: r.num(`${p}.jam.radius`, { min: 0 }), perSec: r.num(`${p}.jam.perSec`, { min: 0 }) };
+      out.jam = { radius: r.num(`${p}.jam.radius`, { min: 0 }) };
     }
     if (out.lunge && out.bolt) throw new ContentError(file, `kind "${k}" can have "lunge" or "bolt", not both`);
     if (out.bolt && !out.keepAway) throw new ContentError(file, `field "${p}.keepAway" is needed by "bolt"`);
@@ -615,14 +670,6 @@ function validateFx(raw: unknown): FxContent {
       pulseHz: size('windup.pulseHz'),
     },
     aura: { opacity: unit('aura.opacity'), insideBoost: size('aura.insideBoost'), pulseHz: size('aura.pulseHz') },
-    linkFuzz: {
-      reach: unit('linkFuzz.reach'),
-      desaturate: unit('linkFuzz.desaturate'),
-      blurPx: size('linkFuzz.blurPx'),
-      noiseOpacity: unit('linkFuzz.noiseOpacity'),
-      easeSec: time('linkFuzz.easeSec'),
-      otherModesScale: unit('linkFuzz.otherModesScale'),
-    },
     pullAway: {
       pulseHz: size('pullAway.pulseHz'),
       edgeOpacity: unit('pullAway.edgeOpacity'),
@@ -704,7 +751,6 @@ function validateAudio(raw: unknown): AudioContent {
     swing: swingSteps.map((_, i) => layers(`swing.${i}`)),
     sounds,
     windup,
-    drone: loop('drone', ['freq', 'detune', 'wobbleHz', 'wobbleDepth', 'cutoff', 'gain', 'fadeIn', 'fadeOut']) as AudioContent['drone'],
     alarm: loop('alarm', ['freq', 'freqHigh', 'pulseHz', 'cutoff', 'gain', 'fadeIn', 'fadeOut']) as AudioContent['alarm'],
   };
 }

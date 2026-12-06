@@ -1,17 +1,15 @@
 // The debug panel (Ctrl+Shift+D, hidden until then, on the live site too).
 // Spawn enemies at the cursor, kill all, jump to an encounter, restart, god
-// mode, HP and link sliders, the low-link penalty mode, the ship pulling away,
+// mode, HP and link depth sliders, the ship pulling away,
 // a frame time readout, and live tuning of link.json, weapons.json and
 // enemies.json (changes apply at once; "Copy tuning JSON" copies the numbers).
 //
 // The panel is marked data-ui, so clicks on it never attack, and key presses
 // inside it never reach the game (typing "5" in a field must not dash or move).
-import type { Content, EnemyKind, GameEvent, GameState, PenaltyMode, Vec2 } from '../rules/types';
+import type { Content, EnemyKind, GameEvent, GameState, Vec2 } from '../rules/types';
 import { ENEMY_KINDS, loadContent } from '../content/index';
 import { startPullAway } from '../rules/link';
-import { debugJumpTo, debugKillAll, debugSetHp, debugSetLink, debugSpawn, syncTuning } from '../rules/debug';
-import { getSettings, setPenalty } from '../settings';
-import { PENALTY_MODES } from '../save/save';
+import { debugJumpTo, debugKillAll, debugSetDepth, debugSetHp, debugSpawn, syncTuning } from '../rules/debug';
 import { copyText } from './clipboard';
 
 export interface DebugHooks {
@@ -24,7 +22,7 @@ export interface DebugHooks {
   emit(events: GameEvent[]): void;
   /** restarts the run the way the menus do */
   restart(): void;
-  /** called after any action that changes the fight (not tuning or penalty mode) */
+  /** called after any action that changes the fight (not tuning) */
   assisted(): void;
   /** called after a jump to an encounter, so an end screen can be put away */
   jumped(): void;
@@ -44,15 +42,10 @@ export interface DebugPanel {
 const TUNED = ['link', 'weapons', 'enemies'] as const;
 type TunedKey = (typeof TUNED)[number];
 
-export const PENALTY_LABELS: Record<PenaltyMode, string> = {
-  drift: 'Drift (controls lag and wobble)',
-  lockSpecials: 'Lock specials only',
-  fuzz: 'Fuzz (screen static)',
-};
-
 /** Values the state copies when something is created: their edits apply from then on. */
 function tuningNote(file: TunedKey, path: string): string {
-  if (file === 'link' && path === 'max') return 'applies now';
+  if (file === 'link' && (path === 'max' || path.startsWith('tiers.'))) return 'applies now';
+  if (file === 'link' && path === 'baseline') return 'next restart';
   if (file === 'enemies' && (path === 'spawnDuration' || /\.(hp|radius)$/.test(path))) return 'next spawn';
   return '';
 }
@@ -171,7 +164,7 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
       jumpSel,
       button('Jump', () => {
         h.assisted();
-        debugJumpTo(s, Number(jumpSel.value), c);
+        h.emit(debugJumpTo(s, Number(jumpSel.value), c));
         h.jumped();
       }),
     ),
@@ -225,20 +218,11 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
     return { wrap, input, text };
   };
   const hp = slider('HP', (v) => debugSetHp(s, v));
-  const link = slider('Link', (v) => debugSetLink(s, v));
-  const penalty = el('select', 'debug__input');
-  penalty.setAttribute('aria-label', 'Low-link penalty mode');
-  for (const p of PENALTY_MODES) {
-    const o = el('option', '', PENALTY_LABELS[p]);
-    o.value = p;
-    penalty.append(o);
-  }
-  penalty.addEventListener('change', () => setPenalty(penalty.value as PenaltyMode));
+  const link = slider('Depth', (v) => h.emit(debugSetDepth(s, v, c)));
   player.append(
     godLabel,
     hp.wrap,
     link.wrap,
-    row(el('span', 'debug__label', 'Penalty'), penalty),
     row(
       button('Trigger ship pull-away (10 s)', () => {
         h.assisted();
@@ -296,7 +280,7 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
         input.title = '';
         msg.textContent = '';
         setPath(c[file], path, v);
-        syncTuning(s, c);
+        h.emit(syncTuning(s, c));
         markChanged(f);
       });
       const note = tuningNote(file, path);
@@ -328,7 +312,7 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
           f.input.classList.remove('debug__input--bad');
           markChanged(f);
         }
-        syncTuning(s, c);
+        h.emit(syncTuning(s, c));
         msg.textContent = 'Tuning back to the shipped values.';
       }),
     ),
@@ -421,7 +405,6 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
       const st = `Wave ${s.encounter.index + 1}/${c.encounters.list.length} · group ${sent}/${more + 1} · ${s.encounter.status} · Enemies: ${alive}`;
       if (st !== lastOf.status) status.textContent = lastOf.status = st;
       god.checked = s.settings.godMode;
-      if (document.activeElement !== penalty) penalty.value = s.settings.penalty;
       const hpKey = `${Math.round(s.player.hp)}/${s.player.maxHp}`;
       if (hpKey !== lastOf.hp) {
         lastOf.hp = hpKey;
@@ -429,16 +412,14 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
         if (document.activeElement !== hp.input) hp.input.value = String(Math.round(s.player.hp));
         hp.text.textContent = `HP ${hpKey}`;
       }
-      const linkKey = `${Math.round(s.link.value)}/${s.link.max}`;
+      const linkKey = `${Math.round(s.link.depth)}/${c.link.max} · tier ${s.link.tier}`;
       if (linkKey !== lastOf.link) {
         lastOf.link = linkKey;
-        link.input.max = String(s.link.max);
-        if (document.activeElement !== link.input) link.input.value = String(Math.round(s.link.value));
-        link.text.textContent = `Link ${linkKey}`;
+        link.input.max = String(c.link.max);
+        if (document.activeElement !== link.input) link.input.value = String(Math.round(s.link.depth));
+        link.text.textContent = `Depth ${linkKey}`;
       }
     },
   };
-  // the penalty mode lives in the save; the select shows what the game uses
-  penalty.value = getSettings().penalty;
   return api;
 }

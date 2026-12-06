@@ -59,13 +59,18 @@ export interface Projectile {
   radius: number;
 }
 
-export type PenaltyMode = 'drift' | 'lockSpecials' | 'fuzz';
+/** 0 = only human, 1 Synced, 2 Deep, 3 Resonant. */
+export type Tier = 0 | 1 | 2 | 3;
 
+/**
+ * The link: how deeply the captain is in the replica's body. `depth` runs from
+ * 0 to link.json `max`; `tier` always equals tierOf(depth) after any link
+ * change; `pullAway` is the seconds left of the ship pulling away (0 = none).
+ */
 export interface LinkState {
-  value: number;
-  max: number;
+  depth: number;
+  tier: Tier;
   pullAway: number;
-  low: boolean;
 }
 
 export interface GameState {
@@ -78,21 +83,23 @@ export interface GameState {
   encounter: { index: number; status: 'intro' | 'fighting' | 'cleared' | 'victory' | 'defeat'; t: number; reinforced?: number };
   arena: { w: number; d: number; pillars: { pos: Vec2; r: number }[] };
   nextId: number;
-  settings: { penalty: PenaltyMode; godMode: boolean };
+  settings: { godMode: boolean };
 }
 
 export type GameEvent =
   | { type: 'swing'; step: 1 | 2 | 3 }
-  | { type: 'hit'; targetId: number; damage: number; pos: Vec2 }
+  /** `finisher`: the arc cutter's combo hit 3 */
+  | { type: 'hit'; targetId: number; damage: number; pos: Vec2; finisher?: true }
   | { type: 'playerHurt'; damage: number }
   | { type: 'enemyDied'; id: number; kind: EnemyKind; pos: Vec2 }
   | { type: 'telegraph'; id: number; kind: EnemyKind; duration: number }
   | { type: 'dash' }
   | { type: 'phase'; from: Vec2; to: Vec2 }
-  /** `blocked`: a wall or pillar is in the way (otherwise the link is short or locked). */
+  /** `blocked`: a wall or pillar is in the way (otherwise the link isn't deep enough yet). */
   | { type: 'phaseDenied'; blocked?: true }
-  | { type: 'linkLow' }
-  | { type: 'linkRestored' }
+  /** the link reached a new tier; one event per threshold crossed, in order */
+  | { type: 'tierUp'; tier: 1 | 2 | 3 }
+  | { type: 'tierDown'; tier: 0 | 1 | 2 }
   | { type: 'pullAwayStart' }
   | { type: 'pullAwayEnd' }
   | { type: 'encounterStart'; index: number }

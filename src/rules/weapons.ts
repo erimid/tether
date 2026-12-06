@@ -1,7 +1,6 @@
 // Player weapons: the arc cutter melee combo and the phase step.
 import type { Content, GameEvent, GameState, InputFrame, Vec2 } from './types';
 import { slideDir, sweepCircle } from './movement';
-import { controlModifiers, trySpendLink } from './link';
 
 /** Timer leftovers below this count as zero. */
 const EPS = 1e-9;
@@ -68,17 +67,17 @@ const hittable = (s: GameState) => s.enemies.filter((e) => e.state !== 'dead' &&
  * (times the kind's `knockbackTaken` from enemies.json) away from the player,
  * stopped by walls and pillars.
  *
- * Phase step: when pressed and off cooldown, it is denied (`phaseDenied`, link
- * unchanged) if specials are locked or the link is below `cost`. Otherwise it
+ * Phase step: when pressed and off cooldown, it is denied (`phaseDenied`) while
+ * the link's tier is below link.json `phaseMinTier`. Otherwise it
  * moves the player the full `distance` toward the aim point (even if the aim
  * point is nearer), stopping at the first wall or pillar in the way; if that
  * stops it short, it slides along the surface instead (see phaseDestination).
  * If it would still travel less than `minTravel`, it is denied too
  * (`phaseDenied` with `blocked`), costing nothing and starting no cooldown.
- * Only a step that goes ahead spends the link. Every live enemy whose edge is within `pathRadius` of the travelled path is
+ * It never spends depth. Every live enemy whose edge is within `pathRadius` of the travelled path is
  * damaged once. Then `invuln` seconds of invulnerability and a `cooldown`. A press
  * during the cooldown does nothing at all (no event): the cooldown is short and the
- * "no" cue is kept for the cases the player can fix (low or locked link).
+ * "no" cue is kept for the cases the player can fix (link not deep enough, blocked).
  * A running dash is cancelled by a phase step, so the step lands where it says.
  *
  * Does nothing while the player is dead.
@@ -128,7 +127,9 @@ function swing(s: GameState, input: InputFrame, c: Content): GameEvent[] {
     const d = Math.hypot(to.x, to.z);
     if (d - e.radius > cfg.range) continue;
     if (d > 1e-6 && (to.x * dir.x + to.z * dir.z) / d < cosHalf - EPS) continue;
-    events.push(...damageEnemy(s, e.id, damage, e.pos));
+    const dealt = damageEnemy(s, e.id, damage, e.pos);
+    if (next === 3) for (const ev of dealt) if (ev.type === 'hit') ev.finisher = true;
+    events.push(...dealt);
     // each enemy kind takes its own share of the knockback (enemies.json knockbackTaken)
     const knockback = cfg.finisherKnockback * c.enemies.kinds[e.kind].knockbackTaken;
     if (next === 3 && e.state !== 'dead' && knockback > 0) {
@@ -142,15 +143,14 @@ function swing(s: GameState, input: InputFrame, c: Content): GameEvent[] {
 function phaseStep(s: GameState, input: InputFrame, c: Content): GameEvent[] {
   const cfg = c.weapons.phaseStep;
   const p = s.player;
-  // check the lock first so a locked press never spends link
-  if (controlModifiers(s, c).specialsLocked || s.link.value + EPS < cfg.cost) return [{ type: 'phaseDenied' }];
+  // needs a deep enough link (link.json phaseMinTier); it never spends any
+  if (s.link.tier < c.link.phaseMinTier) return [{ type: 'phaseDenied' }];
 
   // where it lands, worked out before anything is spent
   const from = { ...p.pos };
   const minTravel = Math.min(cfg.minTravel, cfg.distance);
   const to = phaseDestination(s, from, aimDir(s, input.aim), cfg.distance, p.radius, minTravel);
   if (Math.hypot(to.x - from.x, to.z - from.z) < minTravel - EPS) return [{ type: 'phaseDenied', blocked: true }];
-  if (!trySpendLink(s, cfg.cost)) return [{ type: 'phaseDenied' }];
 
   p.pos = { ...to };
   p.dash.active = 0;

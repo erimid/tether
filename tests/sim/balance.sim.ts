@@ -25,7 +25,7 @@ function report(c: ReturnType<typeof loadContent>, p: BotProfile): string {
     `\n== ${p.name}: clears ${f((100 * wins.length) / RUNS, 0)}% of runs; a clear takes ${f(mean(wins.map((r) => r.time)) / 60, 2)} min ` +
       `(mean); timeouts ${runs.filter((r) => r.diedIn === -2).length}; pillar-stuck ${f(mean(runs.map((r) => r.stuckTime)), 2)} s/run`,
   );
-  lines.push('enc | reached% | died here% (of all runs) | clear s | dmg taken | from bolts | link low % of time | phase uses/min | denied/min');
+  lines.push('enc | reached% | died here% (of all runs) | clear s | dmg taken | from bolts | no phase % of time | phase uses/min | denied/min');
   c.encounters.list.forEach((_, i) => {
     const reached = runs.filter((r) => r.encounters[i].reached);
     const st = reached.map((r) => r.encounters[i]);

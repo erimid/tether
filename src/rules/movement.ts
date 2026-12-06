@@ -1,5 +1,6 @@
 // Player movement, dash, collision with the arena and pillars, and health.
 import type { Content, GameEvent, GameState, InputFrame, Vec2 } from './types';
+import { addDepth } from './link';
 
 function len(v: Vec2): number {
   return Math.hypot(v.x, v.z);
@@ -149,10 +150,14 @@ export function movePlayer(s: GameState, input: InputFrame, dt: number, c: Conte
   return events;
 }
 
-/** Deals damage to the player unless invulnerable or in god mode. HP never goes below 0. */
-export function hurtPlayer(s: GameState, damage: number): GameEvent[] {
+/**
+ * Deals damage to the player unless invulnerable or in god mode. HP never goes
+ * below 0. Damage taken pulls the link's depth down by `loss.perDamage` per
+ * point (plus any tier events that causes, after `playerHurt`).
+ */
+export function hurtPlayer(s: GameState, damage: number, c: Content): GameEvent[] {
   const p = s.player;
   if (damage <= 0 || p.invuln > 0 || s.settings.godMode || p.hp <= 0) return [];
   p.hp = Math.max(0, p.hp - damage);
-  return [{ type: 'playerHurt', damage }];
+  return [{ type: 'playerHurt', damage }, ...addDepth(s, -c.link.loss.perDamage * damage, c)];
 }

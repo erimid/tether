@@ -8,8 +8,6 @@
 // spawn tools later.
 //
 // Extra hooks for the input screenshots (Task 7), all on top of `?showcase`:
-// - `?showcase=lowlink`: the link is held low (drift penalty) so drift, input
-//   lag and the specials lock can be seen and checked.
 // - `&freezeOn=<event>` (e.g. swing, phase): freezes the sim on the step that
 //   produced that event, so a screenshot catches the moment. `&freezeSkip=<n>`
 //   lets the first n such events pass (swing + freezeSkip=2 = the combo's hit 3).
@@ -20,12 +18,12 @@
 //   (2 jammers, 2 rushers, 3 shooters) spawns through the encounter rules, for
 //   the fight-readability screenshots (Task 8).
 // - `?showcase=pullaway`: the ship starts pulling away at once.
-// - `&hp=<n>&link=<n>`: start with that HP and link (a representative mid-fight HUD).
-// - `&penalty=fuzz|drift|lockSpecials`: the low-link penalty mode.
+// - `&hp=<n>&link=<n>`: start with that HP and link depth (a representative mid-fight HUD).
+//   `&holdLink` keeps the depth there (jammers and hits can't move it).
 // - `window.__tether` exposes the live state, an event log, and the settings
 //   (`settings.shake`, `setShakeEnabled(on)`) to the shot tests.
 import { spawnEnemy } from '../rules/enemies';
-import { startPullAway } from '../rules/link';
+import { addDepth, startPullAway } from '../rules/link';
 import { getSettings, setShakeEnabled } from '../settings';
 import type { GameEvent, GameState } from '../rules/types';
 import type { loadContent } from '../content/index';
@@ -45,11 +43,9 @@ export interface Showcase {
   fxHold: number;
   /** events made while setting up, to hand to render with the first step's */
   initialEvents: GameEvent[];
-  /** runs after every step (keeps the lowlink mode low) */
+  /** runs after every step (logs events for the shot tests, holds the link with `&holdLink`) */
   afterStep(state: GameState, events: readonly GameEvent[]): void;
 }
-
-const LOW_LINK = 12;
 
 /** Applies the `?showcase` URL mode to `state`. Returns null when the URL asks for none. */
 export function applyShowcase(state: GameState, content: Content, search: string): Showcase | null {
@@ -57,13 +53,10 @@ export function applyShowcase(state: GameState, content: Content, search: string
   const showcase = params.get('showcase');
   if (showcase === null) return null;
   const frozen = showcase === 'spawning';
-  const lowLink = showcase === 'lowlink';
   const encounter4 = showcase === 'encounter4';
   const initialEvents: GameEvent[] = [];
   state.settings.godMode = true;
   state.encounter.status = 'fighting';
-  const penalty = params.get('penalty');
-  if (penalty === 'fuzz' || penalty === 'drift' || penalty === 'lockSpecials') state.settings.penalty = penalty;
   if (showcase === 'pullaway') initialEvents.push(...startPullAway(state, content.link.pullAway.duration));
   const spots: [Parameters<typeof spawnEnemy>[1], number, number][] = [
     ['rusher', 5.5, 7.5],
@@ -85,15 +78,11 @@ export function applyShowcase(state: GameState, content: Content, search: string
     // a bolt in flight, to show how projectiles look
     state.projectiles.push({ id: state.nextId++, pos: { x: 10.5, z: 4.6 }, vel: { x: -8, z: 4.5 }, damage: 0, life: 1, radius: 0.15 });
   }
-  if (lowLink) {
-    if (!penalty) state.settings.penalty = 'drift';
-    state.link.value = LOW_LINK;
-    state.link.low = true;
-  }
   // `&hp=<n>` / `&link=<n>`: start with the HP and link partly used, for UI shots
   // that should look like a normal mid-fight frame (god mode keeps the HP there).
   if (params.has('hp')) state.player.hp = Number(params.get('hp'));
-  if (params.has('link')) state.link.value = Number(params.get('link'));
+  if (params.has('link')) initialEvents.push(...addDepth(state, Number(params.get('link')) - state.link.depth, content));
+  const holdLink = params.has('link') && params.has('holdLink') ? state.link.depth : null;
   const log: { time: number; type: string }[] = [];
   (window as unknown as { __tether: unknown }).__tether = { state, log, settings: getSettings(), setShakeEnabled };
   return {
@@ -106,10 +95,7 @@ export function applyShowcase(state: GameState, content: Content, search: string
     afterStep(s, events) {
       for (const e of events) log.push({ time: s.time, type: e.type });
       if (log.length > 500) log.splice(0, log.length - 500);
-      if (lowLink) {
-        s.link.value = Math.min(s.link.value, LOW_LINK);
-        s.link.low = true;
-      }
+      if (holdLink !== null) addDepth(s, holdLink - s.link.depth, content);
     },
   };
 }

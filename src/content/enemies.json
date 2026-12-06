@@ -22,7 +22,7 @@
       "radius": 0.5,
       "knockbackTaken": 1,
       "keepAway": { "min": 4, "max": 6 },
-      "jam": { "radius": 6.5, "perSec": 14 }
+      "jam": { "radius": 6.5 }
     },
     "elite": {
       "hp": 300,
@@ -30,7 +30,7 @@
       "radius": 0.7,
       "knockbackTaken": 0.3,
       "lunge": { "triggerRange": 2.2, "windup": 0.6, "distance": 3, "duration": 0.2, "damage": 20, "recover": 0.6 },
-      "jam": { "radius": 3.5, "perSec": 13 }
+      "jam": { "radius": 3.5 }
     }
   }
 }

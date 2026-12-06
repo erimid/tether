@@ -3,11 +3,10 @@
 // It only reads GameState and GameEvents; it never changes them.
 import * as THREE from 'three';
 import type { Content, GameEvent, GameState, Vec2 } from '../rules/types';
-import { controlModifiers } from '../rules/link';
 import { getSettings } from '../settings';
 import { createFxLayer, type FxLayer } from './fx';
 import { createEdgeOverlay, type EdgeOverlay } from './overlay';
-import { feelFromEvents, flickerDip, linkLowness, Shake, STEADY_DIP, STEADY_EDGE, VisualClock } from './feel';
+import { feelFromEvents, flickerDip, Shake, STEADY_DIP, STEADY_EDGE, VisualClock } from './feel';
 import { createMaterialKit, PALETTE } from './materials';
 import { buildHold, type Hold } from './scene';
 import { createActorLayer, type ActorLayer } from './actors';
@@ -108,14 +107,13 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   const fx: FxLayer = createFxLayer(kit, content);
   scene.add(actors.group, fx.group);
   // screen-edge effects sit right above the canvas, under any UI added later
-  overlay = createEdgeOverlay(canvas, fxc);
+  overlay = createEdgeOverlay(canvas);
 
   // ---- feel: the visual clock (hit-stop), shake, and eased screen-edge levels ----
   const clock = new VisualClock();
   const shake = new Shake(fxc.shake);
   const carry = { heavy: false };
   let lastNow = NaN;
-  let fuzz = 0;
   let pull = 0;
   let hurt = 0;
   const basePos = new THREE.Vector3();
@@ -202,18 +200,10 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       fx.update(s, dt, actors.enemyPosition, actors.playerPosition(), calm);
       renderer.render(scene, camera);
 
-      // low link: edge fuzz and loss of colour. In the "fuzz" penalty mode this
-      // is the penalty itself (full strength); in the others, a lighter warning.
-      const fuzzTarget = Math.max(
-        controlModifiers(s, content).fuzz,
-        linkLowness(s.link, content.link.low.restoreAt) * fxc.linkFuzz.otherModesScale,
-      );
-      fuzz += (fuzzTarget - fuzz) * Math.min(1, dt / fxc.linkFuzz.easeSec);
-      if (Math.abs(fuzzTarget - fuzz) < 0.005) fuzz = fuzzTarget;
       hurt = Math.max(0, hurt - dt / fxc.hitFlash.hurtDuration);
       const beat = calm ? STEADY_EDGE : 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * fxc.pullAway.pulseHz * t));
-      // calm: a softer hurt flash, and the low-link static stops jumping about
-      overlay?.update(fuzz, pull * fxc.pullAway.edgeOpacity * beat, hurt * (calm ? 0.35 : 0.8), calm ? 0 : t);
+      // calm: a softer hurt flash
+      overlay?.update(pull * fxc.pullAway.edgeOpacity * beat, hurt * (calm ? 0.35 : 0.8));
     },
     fxTime: () => clock.time,
     viewRect: () => canvas.getBoundingClientRect(),

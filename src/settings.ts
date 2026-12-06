@@ -1,12 +1,11 @@
-// Player settings (screen shake, volume, low-link penalty mode, reduce flashing) and the save
+// Player settings (screen shake, volume, reduce flashing) and the save
 // they live in. One source of truth: the save system (src/save/save.ts),
 // stored under localStorage `tether.save`. The old `tether.settings` key
 // (Tasks 8-10) is read once, as the defaults, when no save exists yet.
 //
 // fx, audio and the menus use getSettings() / setShakeEnabled() / setVolume();
 // main.ts listens with onSaveChange() to push changes into the game state and
-// the sound mixer (penalty mode, volume), including after a save code import.
-import type { PenaltyMode } from './rules/types';
+// the sound mixer (volume), including after a save code import.
 import { defaultSave, importAndStore, loadSave, recordClear, writeSave, type SaveData } from './save/save';
 
 export interface Settings {
@@ -14,8 +13,6 @@ export interface Settings {
   shake: boolean;
   /** master volume, 0 (mute) to 1 */
   volume: number;
-  /** what a low link does to the player */
-  penalty: PenaltyMode;
   /** tames flicker and fast pulses: pull-away lights and edge pulse, wind-up pulse, blinking warnings */
   reduceFlashing: boolean;
 }
@@ -61,12 +58,6 @@ export function setReduceFlashing(on: boolean): void {
 /** Sets the master volume (clamped to 0-1), now and for later visits. */
 export function setVolume(v: number): void {
   getSettings().volume = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : DEFAULT_SETTINGS.volume;
-  commit();
-}
-
-/** Sets the low-link penalty mode, now and for later visits. */
-export function setPenalty(p: PenaltyMode): void {
-  getSettings().penalty = p;
   commit();
 }
 

@@ -11,11 +11,16 @@ function input(aim: Vec2, extra: Partial<InputFrame> = {}): InputFrame {
   return { move: { x: 0, z: 0 }, aim, attack: false, dash: false, phase: false, ...extra };
 }
 
-/** A state with no pillars, the player at `pos`. */
+/** Link depth used by the phase step tests: Deep (tier 2), where phase step is available. */
+const DEEP = 70;
+
+/** A state with no pillars, the player at `pos`, the link at DEEP. */
 function clearState(pos: Vec2 = { x: 8, z: 6 }): GameState {
   const s = createState(content);
   s.arena.pillars = [];
   s.player.pos = { ...pos };
+  s.link.depth = DEEP;
+  s.link.tier = 2;
   return s;
 }
 
@@ -270,7 +275,7 @@ describe('phase step', () => {
     const ev = run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
     expect(s.player.pos.x).toBeCloseTo(8);
     expect(s.player.pos.z).toBeCloseTo(6);
-    expect(s.link.value).toBe(60);
+    expect(s.link.depth).toBe(DEEP);
     expect(ev.map(({ e }) => e)).toContainEqual({ type: 'phase', from: { x: 3, z: 6 }, to: { x: 8, z: 6 } });
     expect(onPath.hp).toBe(970);
     expect(nearPath.hp).toBe(970);
@@ -293,43 +298,24 @@ describe('phase step', () => {
     expect(s.player.pos.z).toBeCloseTo(8);
   });
 
-  it('phase step denied below 40 link (event phaseDenied, link unchanged)', () => {
+  it('phase step is refused below phaseMinTier (phaseDenied, no move, no cooldown, depth unchanged)', () => {
     const s = clearState({ x: 3, z: 6 });
-    s.link.value = 39.9;
-    const ev = run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
-    expect(ev.map(({ e }) => e)).toEqual([{ type: 'phaseDenied' }]);
-    expect(s.link.value).toBe(39.9);
+    s.link.depth = 60;
+    s.link.tier = 1;
+    const ev = run(s, 30, () => input({ x: 12, z: 6 }, { phase: true }));
+    expect(ev.map(({ e }) => e)).toEqual(Array(30).fill({ type: 'phaseDenied' }));
+    expect(s.link.depth).toBe(60);
     expect(s.player.pos).toEqual({ x: 3, z: 6 });
+    expect(s.player.phase.cooldown).toBe(0);
   });
 
-  it('spamming phase step with too little link never drives link negative', () => {
+  it('phase step at phaseMinTier works and costs no depth', () => {
     const s = clearState({ x: 3, z: 6 });
-    s.link.value = 10;
-    const ev = run(s, 60, () => input({ x: 12, z: 6 }, { phase: true }));
-    expect(ev.every(({ e }) => e.type === 'phaseDenied')).toBe(true);
-    expect(ev).toHaveLength(60);
-    expect(s.link.value).toBe(10);
-  });
-
-  it('phase step works with exactly 40 link and leaves 0', () => {
-    const s = clearState({ x: 3, z: 6 });
-    s.link.value = 40;
+    s.link.depth = 66;
+    s.link.tier = 2;
     run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
-    expect(s.link.value).toBe(0);
     expect(s.player.pos.x).toBeCloseTo(8);
-  });
-
-  it('phase step denied while specials locked', () => {
-    const s = clearState({ x: 3, z: 6 });
-    s.link.value = 80;
-    s.link.low = true; // low link locks specials in every penalty mode
-    for (const penalty of ['drift', 'lockSpecials', 'fuzz'] as const) {
-      s.settings.penalty = penalty;
-      const ev = run(s, 1, () => input({ x: 12, z: 6 }, { phase: true }));
-      expect(ev.map(({ e }) => e)).toEqual([{ type: 'phaseDenied' }]);
-      expect(s.link.value).toBe(80);
-      expect(s.player.pos).toEqual({ x: 3, z: 6 });
-    }
+    expect(s.link.depth).toBe(66);
   });
 
   it('2s cooldown: pressing again too soon does nothing, silently', () => {
@@ -339,11 +325,11 @@ describe('phase step', () => {
     const soon = run(s, 118, () => input({ x: 30, z: 6 }, { phase: true }));
     expect(soon).toEqual([]);
     expect(s.player.pos.x).toBeCloseTo(7);
-    expect(s.link.value).toBe(60);
+    expect(s.link.depth).toBe(DEEP);
     const later = run(s, 2, () => input({ x: 30, z: 6 }, { phase: true }));
     expect(later.filter(({ e }) => e.type === 'phase')).toHaveLength(1);
     expect(s.player.pos.x).toBeCloseTo(12);
-    expect(s.link.value).toBe(20);
+    expect(s.link.depth).toBe(DEEP);
   });
 
   it('phase step into a wall stops at the arena edge', () => {
@@ -385,6 +371,8 @@ describe('phase step', () => {
     const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
     for (let n = 0; n < 500; n++) {
       const s = createState(content); // the real pillars
+      s.link.depth = DEEP;
+      s.link.tier = 2;
       s.player.pos = { x: 0.4 + rand() * 15.2, z: 0.4 + rand() * 11.2 };
       // start somewhere legal
       if (s.arena.pillars.some((p) => Math.hypot(s.player.pos.x - p.pos.x, s.player.pos.z - p.pos.z) < p.r + 0.4)) continue;
@@ -394,7 +382,7 @@ describe('phase step', () => {
       if (ev.some(({ e }) => e.type === 'phaseDenied')) {
         // blocked: nothing moves and nothing is spent
         expect(to).toEqual(from);
-        expect(s.link.value).toBe(100);
+        expect(s.link.depth).toBe(DEEP);
         continue;
       }
       expect(ev.some(({ e }) => e.type === 'phase')).toBe(true);
@@ -417,17 +405,17 @@ describe('phase step', () => {
   /** Aim point far along the angle `a` (radians, from +x toward +z) from `p`. */
   const aimAt = (p: Vec2, a: number): Vec2 => ({ x: p.x + Math.cos(a) * 20, z: p.z + Math.sin(a) * 20 });
 
-  it('hugging a wall, aimed slightly into it: slides along the wall and pays', () => {
+  it('hugging a wall, aimed slightly into it: slides along the wall, costing no depth', () => {
     const s = clearState({ x: 3, z: 0.4 }); // touching the top wall (z = 0)
     const ev = run(s, 1, () => input(aimAt(s.player.pos, deg(-1)), { phase: true }));
     expect(ev.some(({ e }) => e.type === 'phase')).toBe(true);
     expect(s.player.pos.z).toBeCloseTo(0.4);
     expect(s.player.pos.x - 3).toBeGreaterThan(4.9);
-    expect(s.link.value).toBe(60);
+    expect(s.link.depth).toBe(DEEP);
     expect(s.player.phase.cooldown).toBeGreaterThan(0);
   });
 
-  it('touching a pillar, glancing aim: slides round the side and pays', () => {
+  it('touching a pillar, glancing aim: slides round the side, costing no depth', () => {
     const s = clearState({ x: 8, z: 4.8 }); // touching the pillar from -z
     s.arena.pillars = [{ pos: { x: 8, z: 6 }, r: 0.8 }];
     const from = { ...s.player.pos };
@@ -435,7 +423,7 @@ describe('phase step', () => {
     expect(ev.some(({ e }) => e.type === 'phase')).toBe(true);
     expect(Math.hypot(s.player.pos.x - from.x, s.player.pos.z - from.z)).toBeGreaterThan(4);
     expect(Math.hypot(s.player.pos.x - 8, s.player.pos.z - 6)).toBeGreaterThanOrEqual(1.2 - 1e-9);
-    expect(s.link.value).toBe(60);
+    expect(s.link.depth).toBe(DEEP);
   });
 
   it('the path of a slid step damages enemies along it', () => {
@@ -457,7 +445,7 @@ describe('phase step', () => {
       if (k.pillar) s.arena.pillars = [{ pos: { x: 8, z: 6 }, r: 0.8 }];
       const ev = run(s, 1, () => input(aimAt(k.pos, k.aim), { phase: true }));
       expect(ev.map(({ e }) => e)).toEqual([{ type: 'phaseDenied', blocked: true }]);
-      expect(s.link.value).toBe(100);
+      expect(s.link.depth).toBe(DEEP);
       expect(s.player.phase.cooldown).toBe(0);
       expect(s.player.pos).toEqual(k.pos);
       expect(s.player.invuln).toBe(0);
@@ -469,7 +457,7 @@ describe('phase step', () => {
     const ev = run(s, 1, () => input({ x: 30, z: 6 }, { phase: true }));
     expect(ev.some(({ e }) => e.type === 'phase')).toBe(true);
     expect(s.player.pos.x).toBeCloseTo(15.6);
-    expect(s.link.value).toBe(60);
+    expect(s.link.depth).toBe(DEEP);
   });
 
   it('runs through step() and grants 0.25s of invulnerability', () => {

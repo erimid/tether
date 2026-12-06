@@ -2,18 +2,10 @@
 // screen's click is the player's first gesture, which is what unlocks audio:
 // register for it with `onFirstGesture`. (Any first click or key press counts,
 // so it also fires when a dev mode skips the title.)
-import { getSave, getSettings, importSaveCode, setPenalty, setReduceFlashing, setShakeEnabled } from '../settings';
-import { exportCode, PENALTY_MODES } from '../save/save';
-import type { PenaltyMode } from '../rules/types';
+import { getSave, getSettings, importSaveCode, setReduceFlashing, setShakeEnabled } from '../settings';
+import { exportCode } from '../save/save';
 import { buildControls, buildStats, formatTime, type RunStats, type StatsView } from './sidePanels';
 import { copyText } from './clipboard';
-
-/** Short names for the pause menu's low-link penalty button, with what each does. */
-const PENALTY_NAMES: Record<PenaltyMode, [string, string]> = {
-  drift: ['Drift', 'Low link: your controls lag and wobble'],
-  lockSpecials: ['Lock specials', 'Low link: only the phase step is locked'],
-  fuzz: ['Fuzz', 'Low link: static creeps in from the screen edges'],
-};
 
 export type MenuState = 'title' | 'playing' | 'paused' | 'ended';
 
@@ -157,17 +149,11 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
       setShakeEnabled(!getSettings().shake);
       sync();
     });
-    const penalty = button('', 'btn--toggle', () => {
-      const i = PENALTY_MODES.indexOf(getSettings().penalty);
-      setPenalty(PENALTY_MODES[(i + 1) % PENALTY_MODES.length]);
-      sync();
-    });
     const flashing = button('', 'btn--toggle', () => {
       setReduceFlashing(!getSettings().reduceFlashing);
       sync();
     });
     flashing.title = 'Steadies the flickering lights, pulsing glows and blinking warnings';
-    const penaltyHint = heading('p', 'menu__hint', '');
     const sync = (): void => {
       const calm = getSettings().reduceFlashing;
       flashing.textContent = `Reduce flashing: ${calm ? 'On' : 'Off'}`;
@@ -175,10 +161,6 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
       const on = getSettings().shake;
       shake.textContent = `Screen shake: ${on ? 'On' : 'Off'}`;
       shake.setAttribute('aria-pressed', String(on));
-      const [name, what] = PENALTY_NAMES[getSettings().penalty];
-      penalty.textContent = `Penalty: ${name}`;
-      penalty.setAttribute('aria-label', `Low-link penalty: ${name}`);
-      penaltyHint.textContent = what;
     };
     sync();
     const card = document.createElement('div');
@@ -204,14 +186,11 @@ export function createMenus(app: HTMLElement, opts: MenuOptions): Menus {
       opts.onVolume?.(Number(slider.value) / 100);
     });
     vol.append(volText, slider);
-    const penaltyBox = document.createElement('div');
-    penaltyBox.className = 'menu__group';
-    penaltyBox.append(penalty, penaltyHint);
     const saveBtn = button('Export / import save', '', () => {
       pauseView = 'save';
       showPause();
     });
-    const body: Node[] = [resume, shake, flashing, vol, penaltyBox, saveBtn, button('Restart run', '', () => opts.onRestart())];
+    const body: Node[] = [resume, shake, flashing, vol, saveBtn, button('Restart run', '', () => opts.onRestart())];
     const cols = document.createElement('div');
     cols.className = 'menu__cols';
     if (narrow) {

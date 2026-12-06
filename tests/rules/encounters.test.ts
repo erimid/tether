@@ -307,17 +307,17 @@ describe('encounter sequence', () => {
     expect(s.enemies).toHaveLength(0);
   });
 
-  it('restart resets hp, link, enemies, encounter 0', () => {
+  it('restart resets hp, link (depth 20, tier 0, no pull-away), enemies, encounter 0', () => {
     const s = createState(content);
-    s.settings = { penalty: 'fuzz', godMode: true };
+    s.settings = { godMode: true };
     untilFighting(s);
     s.settings.godMode = false;
     s.player.hp = 0;
     s.player.pos = { x: 1, z: 1 };
     s.player.dash.cooldown = 0.5;
     s.player.phase.cooldown = 0.7;
-    s.link.value = 3;
-    s.link.low = true;
+    s.link.depth = 95;
+    s.link.tier = 3;
     startPullAway(s, 10);
     s.projectiles.push({ id: 999, pos: { x: 1, z: 1 }, vel: { x: 1, z: 0 }, damage: 8, life: 1, radius: 0.15 });
     steps(s, DT);
@@ -327,10 +327,11 @@ describe('encounter sequence', () => {
     const fresh = createState(content);
     expect(s.player).toEqual(fresh.player);
     expect(s.link).toEqual(fresh.link);
+    expect(s.link).toEqual({ depth: 20, tier: 0, pullAway: 0 });
     expect(s.enemies).toEqual([]);
     expect(s.projectiles).toEqual([]);
     expect(s.encounter).toEqual({ index: 0, status: 'intro', t: 0 });
-    expect(s.settings).toEqual({ penalty: 'fuzz', godMode: false });
+    expect(s.settings).toEqual({ godMode: false });
 
     // and the fight runs again
     const ev = untilFighting(s);

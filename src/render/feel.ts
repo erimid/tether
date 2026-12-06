@@ -111,13 +111,6 @@ export function rayLength(from: Vec2, dir: Vec2, arena: { w: number; d: number; 
   return Number.isFinite(t) ? Math.max(0, t) : 0;
 }
 
-/** How strong the low-link edge effect is (0-1): 0 unless the link is low, then rising as it empties. */
-export function linkLowness(link: { value: number; low: boolean }, restoreAt: number): number {
-  if (!link.low) return 0;
-  const top = restoreAt > 0 ? restoreAt : 1;
-  return Math.min(1, Math.max(0, 1 - link.value / top));
-}
-
 /**
  * Cabin-light flicker while the ship pulls away: 0 = full brightness, up to 1 =
  * the deepest dip. Irregular (three unrelated waves) but never a fast strobe.
