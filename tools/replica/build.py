@@ -380,6 +380,8 @@ def check_measured(m):
     with open(REPLICA_JSON) as f:
         game = json.load(f)
     drift = []
+    if len(game['hitTime']) != len(m['hitTime']):
+        drift.append(f"replica.json lists {len(game['hitTime'])} hitTime values, but the build measured {len(m['hitTime'])} swings")
     for i, (have, want) in enumerate(zip(game['hitTime'], m['hitTime'])):
         if abs(have - want) > HIT_DRIFT + 1e-9:
             drift.append(f'hitTime[{i}] is {have} in replica.json, but swing_{i + 1} now hits at {want}')

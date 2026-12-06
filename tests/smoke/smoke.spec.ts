@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 
 // the version badge shows package.json's version (playwright runs from the repo root)
 const VERSION = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
@@ -302,98 +302,142 @@ test('importing a bad save code shows an error and keeps the save', async ({ pag
   expect(errors).toEqual([]);
 });
 
-// Frame time with the replica model in a full fight: encounter 4's opening group plus
-// five debug-spawned rushers, twelve enemies in all, at 1280x720.
+// Frame time with the replica model in a full fight: encounter 4's opening group topped
+// up with debug-spawned rushers to twelve enemies, at 1280x720.
 //
-// The target is 50 fps: a median frame of 20 ms or less. Headless Chromium on a CI
-// runner has no GPU (SwiftShader draws on the CPU), and there the old capsule build
-// alone is slower than that. So the same run also measures the capsule (the fallback
-// the game shows when replica.glb fails to load) and, when the capsule itself is over
-// 20 ms, the replica must stay within 1.3 times the capsule's median instead.
-test('twelve enemies and the replica hold 50 fps in headless Chromium', async ({ browser }) => {
-  test.setTimeout(360_000);
+// The aim is 50 fps: a mean frame of 20 ms or less. Headless Chromium on a CI runner has
+// no GPU (SwiftShader draws on the CPU), and there the old capsule build alone takes
+// about 200 ms a frame. So the test also measures the capsule (the fallback the game
+// shows when replica.glb fails to load). If the capsule is over 20 ms, the replica must
+// stay within 1.3 times the capsule; otherwise the replica itself must be 20 ms or less.
+//
+// To keep a shared runner's noise out of the comparison, both builds are set up side
+// by side and measured in alternating rounds: while one is measured, the other page's
+// frames are held (its requestAnimationFrame callbacks wait in a queue, so it draws
+// nothing and its game loop stands still), so the two never compete for the CPU and a
+// slow stretch on the runner hits both. Each build gets 48 frames in all, and the comparison uses the trimmed mean
+// of the frame gaps (the slowest and fastest tenth dropped), not a median, which snaps
+// to display-refresh steps.
+test('the replica model costs at most 1.3x the capsule fallback in a twelve-enemy fight', async ({ browser }) => {
+  test.setTimeout(300_000);
   const TARGET_MS = 20;
   const RATIO = 1.3;
+  const ENEMIES = 12;
+  const ROUNDS = 4;
+  const FRAMES_PER_ROUND = 12;
 
-  /** Median requestAnimationFrame gap (ms) over 3 s of the twelve-enemy fight, after a 1.5 s warm-up. */
-  async function medianFrame(withReplica: boolean): Promise<number> {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    const page = await ctx.newPage();
-    const errors: string[] = [];
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
-    });
-    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
-    // the capsule: the model never arrives, so the game falls back to it
-    if (!withReplica) await page.route('**/models/replica.glb', (r) => r.abort());
-    await page.goto('/');
-    await page.getByText('Click to start').click();
-    if (withReplica) await page.waitForFunction(() => document.body.dataset.replica === 'ready', undefined, { timeout: 30_000 });
-    await page.keyboard.press('Control+Shift+KeyD');
-    const panel = page.getByRole('complementary', { name: 'Debug panel' });
-    await expect(panel).toBeVisible({ timeout: 30_000 });
-    await panel.getByRole('checkbox', { name: /God mode/ }).check();
-    await panel.getByRole('combobox', { name: 'Encounter to jump to' }).selectOption('3');
-    await panel.getByRole('button', { name: 'Jump' }).click();
-    const status = panel.locator('.debug__status');
-    await expect(status).toContainText('Wave 4', { timeout: 30_000 });
-    await expect(status).toContainText('fighting', { timeout: 30_000 });
-    const count = async (): Promise<number> => Number(/Enemies: (\d+)/.exec((await status.textContent()) ?? '')?.[1]);
-    const opening = await count();
-    await panel.getByRole('button', { name: 'rusher' }).click();
-    const v = (await page.locator('canvas.game-view').boundingBox())!;
-    for (let i = opening; i < 12; i++) {
-      await page.mouse.click(v.x + v.width * (0.4 + 0.05 * (i - opening)), v.y + v.height * 0.42);
+  const contexts: BrowserContext[] = [];
+  const hold = (page: Page, h: boolean): Promise<void> =>
+    page.evaluate((x) => (window as unknown as { holdFrames: (h: boolean) => void }).holdFrames(x), h);
+  try {
+    /** Opens the game, replica or capsule, in the twelve-enemy fight with the debug panel closed. */
+    async function setUp(withReplica: boolean): Promise<{ page: Page; errors: string[] }> {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      contexts.push(ctx);
+      // test-only switch: while held, frame callbacks queue up instead of running
+      await ctx.addInitScript(() => {
+        const raf = window.requestAnimationFrame.bind(window);
+        let held = false;
+        const queued: FrameRequestCallback[] = [];
+        (window as unknown as { holdFrames: (h: boolean) => void }).holdFrames = (h) => {
+          held = h;
+          if (!h) for (const cb of queued.splice(0)) raf(cb);
+        };
+        window.requestAnimationFrame = (cb) => {
+          if (!held) return raf(cb);
+          queued.push(cb);
+          return 0;
+        };
+      });
+      const page = await ctx.newPage();
+      const errors: string[] = [];
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
+      });
+      page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+      // the capsule: the model never arrives, so the game falls back to it
+      if (!withReplica) await page.route('**/models/replica.glb', (r) => r.abort());
+      await page.goto('/');
+      await page.getByText('Click to start').click();
+      if (withReplica) await page.waitForFunction(() => document.body.dataset.replica === 'ready', undefined, { timeout: 30_000 });
+      await page.keyboard.press('Control+Shift+KeyD');
+      const panel = page.getByRole('complementary', { name: 'Debug panel' });
+      await expect(panel).toBeVisible({ timeout: 30_000 });
+      await panel.getByRole('checkbox', { name: /God mode/ }).check();
+      await panel.getByRole('combobox', { name: 'Encounter to jump to' }).selectOption('3');
+      await panel.getByRole('button', { name: 'Jump' }).click();
+      const status = panel.locator('.debug__status');
+      await expect(status).toContainText('Wave 4', { timeout: 30_000 });
+      await expect(status).toContainText('fighting', { timeout: 30_000 });
+      const count = async (): Promise<number> => Number(/Enemies: (\d+)/.exec((await status.textContent()) ?? '')?.[1] ?? 0);
+      await panel.getByRole('button', { name: 'rusher' }).click();
+      const v = (await page.locator('canvas.game-view').boundingBox())!;
+      // top up to twelve; a click that misses or an enemy that falls meanwhile just takes another click
+      for (let i = 0; i < 20 && (await count()) < ENEMIES; i++) {
+        await page.mouse.click(v.x + v.width * (0.35 + 0.05 * (i % 7)), v.y + v.height * (0.38 + 0.04 * Math.floor(i / 7)));
+        await page.waitForTimeout(250);
+      }
+      await expect.poll(count, { timeout: 15_000 }).toBeGreaterThanOrEqual(ENEMIES);
+      await page.keyboard.press('Escape'); // stops spawning
+      await page.keyboard.press('Control+Shift+KeyD'); // the panel's own readout is not part of the game
+      await expect(panel).toBeHidden();
+      await hold(page, true);
+      return { page, errors };
     }
-    await expect(status).toContainText('Enemies: 12', { timeout: 30_000 });
-    await page.keyboard.press('Escape'); // stops spawning
-    await page.keyboard.press('Control+Shift+KeyD'); // the panel's own readout is not part of the game
-    await expect(panel).toBeHidden();
-    const median = await page.evaluate(
-      () =>
-        new Promise<number>((resolve) => {
-          const gaps: number[] = [];
-          let start = 0;
-          let last = 0;
-          const frame = (now: number): void => {
-            if (!start) start = now;
-            // warm-up: shaders compile and the spawn effects settle
-            if (now - start > 1500 && last) gaps.push(now - last);
-            last = now;
-            if (now - start < 4500) requestAnimationFrame(frame);
-            else {
-              gaps.sort((a, b) => a - b);
-              resolve(gaps.length ? gaps[Math.floor(gaps.length / 2)] : Infinity);
-            }
-          };
-          requestAnimationFrame(frame);
-        }),
+
+    /** Lets the page's frames run, lets it settle for a second, records `frames` rAF gaps (ms), holds it again. */
+    async function measure(p: { page: Page }, frames: number): Promise<number[]> {
+      await hold(p.page, false);
+      const gaps = await p.page.evaluate(
+        (n) =>
+          new Promise<number[]>((resolve) => {
+            const out: number[] = [];
+            let start = 0;
+            let settled = 0;
+            let last = 0;
+            const frame = (now: number): void => {
+              if (!start) start = now;
+              settled++;
+              // settle: at least a second and three frames after the hold ends
+              if (now - start > 1000 && settled > 3 && last) out.push(now - last);
+              last = now;
+              if (out.length < n) requestAnimationFrame(frame);
+              else resolve(out);
+            };
+            requestAnimationFrame(frame);
+          }),
+        frames,
+      );
+      await hold(p.page, true);
+      return gaps;
+    }
+
+    const began = Date.now();
+    const replica = await setUp(true);
+    const capsule = await setUp(false);
+    const gaps = { replica: [] as number[], capsule: [] as number[] };
+    for (let round = 0; round < ROUNDS; round++) {
+      // alternate which goes first, so neither always follows the other's wake-up
+      const order = round % 2 === 0 ? (['replica', 'capsule'] as const) : (['capsule', 'replica'] as const);
+      for (const which of order) gaps[which].push(...(await measure(which === 'replica' ? replica : capsule, FRAMES_PER_ROUND)));
+    }
+    const trimmedMean = (xs: number[]): number => {
+      const s = [...xs].sort((a, b) => a - b);
+      const cut = Math.floor(s.length / 10);
+      const kept = s.slice(cut, s.length - cut);
+      return kept.reduce((a, b) => a + b, 0) / kept.length;
+    };
+    const r = trimmedMean(gaps.replica);
+    const cap = trimmedMean(gaps.capsule);
+    console.log(
+      `frame time, trimmed mean ms over ${gaps.replica.length} frames each: replica ${r.toFixed(1)}, capsule ${cap.toFixed(1)}, ratio ${(r / cap).toFixed(3)}; test body ${((Date.now() - began) / 1000).toFixed(1)} s`,
     );
     // the capsule run logs the failed load on purpose; nothing else may go wrong in either
-    expect(errors.filter((e) => !(!withReplica && /replica failed to load|Failed to load resource/.test(e)))).toEqual([]);
-    await ctx.close();
-    return median;
+    expect(replica.errors).toEqual([]);
+    expect(capsule.errors.filter((e) => !/replica failed to load|Failed to load resource/.test(e))).toEqual([]);
+    if (cap <= TARGET_MS) expect(r, 'replica mean frame (ms)').toBeLessThanOrEqual(TARGET_MS);
+    else expect(r / cap, `replica ${r.toFixed(1)} ms a frame against the capsule's ${cap.toFixed(1)} ms`).toBeLessThanOrEqual(RATIO);
+  } finally {
+    for (const ctx of contexts) await ctx.close();
   }
-
-  // Each build twice, turn about, and the better of the two: one noisy stretch on a
-  // shared runner can't fail the check. (On SwiftShader a frame takes about 200 ms, so
-  // 3 s is only some 15 frames and one median can be off by a frame's rounding.) If it
-  // still looks like a failure, one more round settles it.
-  const replica: number[] = [];
-  const capsule: number[] = [];
-  const passes = (): boolean => {
-    const r = Math.min(...replica);
-    const cap = Math.min(...capsule);
-    return cap <= TARGET_MS ? r <= TARGET_MS : r / cap <= RATIO;
-  };
-  for (let round = 0; round < 3; round++) {
-    if (round === 2 && passes()) break;
-    replica.push(await medianFrame(true));
-    capsule.push(await medianFrame(false));
-  }
-  const r = Math.min(...replica);
-  const cap = Math.min(...capsule);
-  console.log(`frame time, median ms: replica ${replica.map((n) => n.toFixed(1)).join(' / ')}, capsule ${capsule.map((n) => n.toFixed(1)).join(' / ')}`);
-  if (cap <= TARGET_MS) expect(r, 'replica median frame (ms)').toBeLessThanOrEqual(TARGET_MS);
-  else expect(r / cap, `replica median ${r.toFixed(1)} ms against the capsule's ${cap.toFixed(1)} ms`).toBeLessThanOrEqual(RATIO);
 });

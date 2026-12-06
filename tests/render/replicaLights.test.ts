@@ -40,7 +40,7 @@ describe('replica rim light', () => {
   const rim = (relicFlash: number, shimmer = 0) => suitRimColor(new THREE.Color(), hue, relic, dodge, relicFlash, shimmer);
   const close = (a: THREE.Color, b: THREE.Color) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b) < 1e-6;
 
-  it("is the player's hue, the same as the HUD's link colour and the suit lights: never violet at rest", () => {
+  it("is the player's hue, the same as the suit lights (not the HUD's violet link meter): never violet at rest", () => {
     expect(close(rim(0), hue)).toBe(true);
     expect(fx.player.hue.toLowerCase()).toBe('#bfdcff');
   });
