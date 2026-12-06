@@ -12,6 +12,7 @@ import encountersJson from './encounters.json';
 import fxJson from './fx.json';
 import commsJson from './comms.json';
 import audioJson from './audio.json';
+import replicaJson from './replica.json';
 
 export interface Vec2Content { x: number; z: number }
 export interface PillarContent { pos: Vec2Content; r: number }
@@ -391,6 +392,39 @@ export interface AudioContent {
   alarm: { freq: number; freqHigh: number; pulseHz: number; cutoff: number; gain: number; fadeIn: number; fadeOut: number };
 }
 
+/**
+ * The replica model's animation clips (public/models/replica.glb, authored by
+ * tools/replica/clips.py) and the timings measured from them. Read only by
+ * src/render, never by the rules. Times in seconds.
+ */
+export interface ReplicaContent {
+  /** the name of each move's clip in replica.glb */
+  clips: {
+    idle: string;
+    /** running while facing the aim: one clip per direction of travel, relative to the facing */
+    run: { fwd: string; back: string; left: string; right: string };
+    /** one clip per combo hit, in order */
+    swing: [string, string, string];
+    dash: string;
+    /** phase step: the vanish where it starts and the landing where it ends */
+    phaseOut: string;
+    phaseIn: string;
+    hurt: string;
+    death: string;
+    spawn: string;
+  };
+  /** `hitTime[i]`: the second in swing clip `i` when the blade crosses the centre line (straight ahead) */
+  hitTime: [number, number, number];
+  /** how far into a swing clip playback starts, so the blade is already moving when the rules land the hit */
+  swingLead: number;
+  /** the ground speed (units per second) at which the run clips' feet don't slide, at playback rate 1 */
+  runSpeed: number;
+  /** cross-fade into each kind of clip */
+  fade: { move: number; swing: number; dash: number; hurt: number; death: number };
+  /** the bone where the upper body starts: it and everything above it twist to the aim and play the swings */
+  upperBodyRoot: string;
+}
+
 export interface Content {
   audio: AudioContent;
   fx: FxContent;
@@ -400,6 +434,7 @@ export interface Content {
   weapons: WeaponsContent;
   enemies: EnemiesContent;
   encounters: EncountersContent;
+  replica: ReplicaContent;
 }
 
 /** Raw, unvalidated file contents, keyed like `Content`. */
@@ -414,6 +449,7 @@ const defaultSources: ContentSources = {
   weapons: weaponsJson,
   enemies: enemiesJson,
   encounters: encountersJson,
+  replica: replicaJson,
 };
 
 export class ContentError extends Error {
@@ -983,6 +1019,48 @@ function validateAudio(raw: unknown): AudioContent {
  * Validates and returns all game content. Pass `overrides` to replace one or
  * more files (used by tests and, later, the debug tuning panel).
  */
+function validateReplica(raw: unknown): ReplicaContent {
+  const file = 'replica.json';
+  const r = new Reader(file, raw);
+  const clip = (path: string): string => {
+    const name = r.str(path);
+    if (!name) throw new ContentError(file, `field "${path}" must name a clip (got "")`);
+    return name;
+  };
+  const three = (path: string): void => {
+    const n = r.arr(path).length;
+    if (n !== 3) throw new ContentError(file, `field "${path}" must list exactly 3 entries, one per combo hit (got ${n})`);
+  };
+  three('clips.swing');
+  three('hitTime');
+  const upperBodyRoot = r.str('upperBodyRoot');
+  if (!upperBodyRoot) throw new ContentError(file, 'field "upperBodyRoot" must name a bone (got "")');
+  return {
+    clips: {
+      idle: clip('clips.idle'),
+      run: { fwd: clip('clips.run.fwd'), back: clip('clips.run.back'), left: clip('clips.run.left'), right: clip('clips.run.right') },
+      swing: [clip('clips.swing.0'), clip('clips.swing.1'), clip('clips.swing.2')],
+      dash: clip('clips.dash'),
+      phaseOut: clip('clips.phaseOut'),
+      phaseIn: clip('clips.phaseIn'),
+      hurt: clip('clips.hurt'),
+      death: clip('clips.death'),
+      spawn: clip('clips.spawn'),
+    },
+    hitTime: [r.num('hitTime.0', { positive: true }), r.num('hitTime.1', { positive: true }), r.num('hitTime.2', { positive: true })],
+    swingLead: r.num('swingLead', { min: 0 }),
+    runSpeed: r.num('runSpeed', { positive: true }),
+    fade: {
+      move: r.num('fade.move', { min: 0 }),
+      swing: r.num('fade.swing', { min: 0 }),
+      dash: r.num('fade.dash', { min: 0 }),
+      hurt: r.num('fade.hurt', { min: 0 }),
+      death: r.num('fade.death', { min: 0 }),
+    },
+    upperBodyRoot,
+  };
+}
+
 export function loadContent(overrides: Partial<ContentSources> = {}): Content {
   const src: ContentSources = { ...defaultSources, ...overrides };
   const player = validatePlayer(src.player);
@@ -996,5 +1074,6 @@ export function loadContent(overrides: Partial<ContentSources> = {}): Content {
     weapons: validateWeapons(src.weapons),
     enemies,
     encounters: validateEncounters(src.encounters, player, enemies),
+    replica: validateReplica(src.replica),
   };
 }

@@ -1,0 +1,18 @@
+{
+  "clips": {
+    "idle": "idle",
+    "run": { "fwd": "run_fwd", "back": "run_back", "left": "run_left", "right": "run_right" },
+    "swing": ["swing_1", "swing_2", "swing_3"],
+    "dash": "dash",
+    "phaseOut": "phase_out",
+    "phaseIn": "phase_in",
+    "hurt": "hurt",
+    "death": "death",
+    "spawn": "spawn"
+  },
+  "hitTime": [0.08, 0.08, 0.12],
+  "swingLead": 0.04,
+  "runSpeed": 6,
+  "fade": { "move": 0.15, "swing": 0.05, "dash": 0.04, "hurt": 0.06, "death": 0.1 },
+  "upperBodyRoot": "spine_02"
+}
