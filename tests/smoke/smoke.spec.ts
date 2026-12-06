@@ -87,7 +87,7 @@ test('title, HUD, comms line and pause menu work with no console errors', async 
   await expect(page.locator('.comms__line--live')).toContainText('Morning, Captain');
   // a fresh run starts shallow (depth 20): phase step waits for a Deep link
   await expect(page.locator('.hud__phase')).toHaveAttribute('data-ready', 'false');
-  await expect(page.locator('.hud__phase-state')).toHaveText('LINK TOO SHALLOW');
+  await expect(page.locator('.hud__phase-state')).toHaveText('needs Deep');
   await expect(page.locator('.meter--link .meter__num')).toHaveText('20');
   // click the line away: it must not count as an attack and the line goes
   await page.locator('.comms__line--live').click();
@@ -242,6 +242,11 @@ test('Ctrl+Shift+D opens the debug panel and a debug spawn works, with no consol
   await page.keyboard.press('Escape'); // stops spawning, does not pause
   await expect(page.getByText('Paused')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Kill all' }).click();
+  // a tier button shows that tier's name on the link meter
+  await panel.getByRole('button', { name: 'Tier 2', exact: true }).click();
+  await expect(page.locator('.meter__tier')).toHaveText('Deep');
+  await panel.getByRole('button', { name: 'Tier 3', exact: true }).click();
+  await expect(page.locator('.meter__tier')).toHaveText('Resonant');
   await panel.getByRole('button', { name: 'Trigger ship pull-away (10 s)' }).click();
   await page.waitForTimeout(300);
 

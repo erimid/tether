@@ -70,7 +70,7 @@ const stats = (): RunStats => ({
 
 let holdFxAt: number | undefined;
 let freezeHits = 0;
-let said = { move: false, jammer: false };
+let said = { move: false, jammer: false, pulled: false };
 
 function restartRun(): void {
   restart(state, content);
@@ -264,6 +264,19 @@ function watchEvents(events: GameEvent[]): void {
       case 'pullAwayStart':
         say('pullAwayStart');
         break;
+      // the link crew lines: each says its lines once per session (the director remembers)
+      case 'tierUp':
+        say(e.tier === 1 ? 'firstTierUp' : e.tier === 2 ? 'firstDeep' : 'firstResonant');
+        break;
+      case 'closeDodge':
+        say('firstCloseDodge');
+        break;
+      case 'relicGuard':
+        say('firstRelicGuard');
+        break;
+      case 'relicCounter':
+        say('firstRelicCounter');
+        break;
       case 'encounterCleared':
         hud.waveCleared(state);
         if (!cleared) say('waveCleared');
@@ -283,6 +296,15 @@ function watchEvents(events: GameEvent[]): void {
     }
   }
   if (jammerSeen && !said.jammer) jammerLines();
+  // a jammer's field is hauling you out of Deep (once)
+  if (!said.pulled && state.link.tier >= 2) {
+    const jam = content.enemies.kinds.jammer.jam;
+    const p = state.player.pos;
+    if (jam && state.enemies.some((j) => j.kind === 'jammer' && j.state !== 'dead' && j.state !== 'spawning' && Math.hypot(p.x - j.pos.x, p.z - j.pos.z) <= jam.radius)) {
+      said.pulled = true;
+      say('jammerPullingOut');
+    }
+  }
 }
 
 function jammerLines(): void {

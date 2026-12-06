@@ -33,6 +33,9 @@ function replay(el: HTMLElement, cls: string): void {
   el.classList.add(cls);
 }
 
+/** What each link tier is called on the meter. Tier 0 is unnamed. */
+const TIER_NAMES = ['', 'Synced', 'Deep', 'Resonant'];
+
 export function createHud(): Hud {
   const el = document.createElement('div');
   el.className = 'hud';
@@ -46,8 +49,9 @@ export function createHud(): Hud {
       </div>
       <div class="meter meter--link" role="meter" aria-label="Link">
         <span class="meter__label">LINK</span>
-        <span class="meter__bar"><i class="meter__fill"></i><u class="meter__mark"></u></span>
+        <span class="meter__bar"><i class="meter__fill"></i></span>
         <span class="meter__num"></span>
+        <span class="meter__tier" aria-live="off"></span>
       </div>
     </div>
     <div class="hud__top">
@@ -67,7 +71,8 @@ export function createHud(): Hud {
   const linkFill = q('.meter--link .meter__fill');
   const linkNum = q('.meter--link .meter__num');
   const linkMeter = q('.meter--link');
-  const mark = q('.meter__mark');
+  const linkBar = q('.meter--link .meter__bar');
+  const tierName = q('.meter__tier');
   const waveN = q('.hud__wave-n');
   const wave = q('.hud__wave');
   const groups = q('.hud__groups');
@@ -113,17 +118,27 @@ export function createHud(): Hud {
       const depth = Math.max(0, Math.round(s.link.depth));
       set('link', `${depth}/${max}`, () => {
         linkFill.style.width = `${(100 * depth) / max}%`;
+        linkBar.style.setProperty('--depth', String(depth / max));
         linkNum.textContent = `${depth}`;
         linkMeter.setAttribute('aria-valuenow', `${depth}`);
       });
-      // phase step unlocks at this depth
+      // a mark on the bar at each tier threshold; the one where phase step unlocks is brighter
       const unlockAt = c.link.phaseMinTier > 0 ? c.link.tiers[c.link.phaseMinTier - 1] : 0;
-      set('mark', `${unlockAt}/${max}`, () => {
-        mark.style.left = `${(100 * unlockAt) / max}%`;
+      set('marks', `${c.link.tiers.join()}/${max}/${c.link.phaseMinTier}`, () => {
+        linkBar.querySelectorAll('.meter__mark').forEach((m) => m.remove());
+        c.link.tiers.forEach((at, i) => {
+          const m = document.createElement('u');
+          m.className = i + 1 === c.link.phaseMinTier ? 'meter__mark meter__mark--phase' : 'meter__mark';
+          m.style.left = `${(100 * at) / max}%`;
+          linkBar.append(m);
+        });
       });
       set('tier', `${s.link.tier}`, () => {
         linkMeter.dataset.tier = String(s.link.tier);
+        // nothing is named at Tier 0
+        tierName.textContent = TIER_NAMES[s.link.tier] ?? '';
         if (primed) replay(linkMeter, 'meter--snap'); // one sharp beat on a tier change
+        if (primed && s.link.tier > 0) replay(tierName, 'meter__tier--pop');
       });
       const total = c.encounters.list.length;
       set('wave', `${s.encounter.index}/${total}`, () => {
@@ -155,7 +170,7 @@ export function createHud(): Hud {
       const deep = s.link.tier >= c.link.phaseMinTier;
       const cooling = s.player.phase.cooldown > 0;
       const ready = deep && !cooling;
-      const why = ready ? 'READY' : !deep ? 'LINK TOO SHALLOW' : 'RECHARGING';
+      const why = ready ? 'READY' : !deep ? `needs ${TIER_NAMES[c.link.phaseMinTier] ?? 'depth'}` : 'RECHARGING';
       set('phase', why, () => {
         phase.dataset.ready = String(ready);
         phaseState.textContent = why;

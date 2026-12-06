@@ -22,7 +22,7 @@
     { "id": "firstCloseDodge-01", "trigger": "firstCloseDodge", "text": "Nice dodge, Captain. That was close enough to count its breath." },
     { "id": "firstRelicGuard-01", "trigger": "firstRelicGuard", "text": "Something violet flared and ate that hit clean. ...That wasn't you, was it?" },
     { "id": "firstRelicGuard-02", "trigger": "firstRelicGuard", "text": "Hit never landed. Lucky. Wait, you didn't do that, did you, Captain?" },
-    { "id": "firstRelicCounter-01", "trigger": "firstRelicCounter", "text": "Violet lash just took out the one behind you. Didn't see that coming." },
+    { "id": "firstRelicCounter-01", "trigger": "firstRelicCounter", "text": "Violet lash just took out the one next to you. Didn't see that coming." },
     { "id": "firstRelicCounter-02", "trigger": "firstRelicCounter", "text": "Another violet lash, right on the nearest one. I'm not complaining, Captain." },
     { "id": "jammerPullingOut-01", "trigger": "jammerPullingOut", "text": "That drum's hauling you out of deep, Captain. Link's slipping, hang on." }
   ]
