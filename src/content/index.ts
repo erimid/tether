@@ -1015,10 +1015,6 @@ function validateAudio(raw: unknown): AudioContent {
   };
 }
 
-/**
- * Validates and returns all game content. Pass `overrides` to replace one or
- * more files (used by tests and, later, the debug tuning panel).
- */
 function validateReplica(raw: unknown): ReplicaContent {
   const file = 'replica.json';
   const r = new Reader(file, raw);
@@ -1035,6 +1031,13 @@ function validateReplica(raw: unknown): ReplicaContent {
   three('hitTime');
   const upperBodyRoot = r.str('upperBodyRoot');
   if (!upperBodyRoot) throw new ContentError(file, 'field "upperBodyRoot" must name a bone (got "")');
+  const hitTime: [number, number, number] = [r.num('hitTime.0', { positive: true }), r.num('hitTime.1', { positive: true }), r.num('hitTime.2', { positive: true })];
+  const swingLead = r.num('swingLead', { min: 0 });
+  // a swing starts `swingLead` before its hit frame: a lead as long as a hit time would start it at or past the hit
+  const soonest = Math.min(...hitTime);
+  if (!(swingLead < soonest)) {
+    throw new ContentError(file, `field "swingLead" must be shorter than every hitTime (got ${swingLead}, the shortest hitTime is ${soonest})`);
+  }
   return {
     clips: {
       idle: clip('clips.idle'),
@@ -1047,8 +1050,8 @@ function validateReplica(raw: unknown): ReplicaContent {
       death: clip('clips.death'),
       spawn: clip('clips.spawn'),
     },
-    hitTime: [r.num('hitTime.0', { positive: true }), r.num('hitTime.1', { positive: true }), r.num('hitTime.2', { positive: true })],
-    swingLead: r.num('swingLead', { min: 0 }),
+    hitTime,
+    swingLead,
     runSpeed: r.num('runSpeed', { positive: true }),
     fade: {
       move: r.num('fade.move', { min: 0 }),
@@ -1061,6 +1064,10 @@ function validateReplica(raw: unknown): ReplicaContent {
   };
 }
 
+/**
+ * Validates and returns all game content. Pass `overrides` to replace one or
+ * more files (used by tests and, later, the debug tuning panel).
+ */
 export function loadContent(overrides: Partial<ContentSources> = {}): Content {
   const src: ContentSources = { ...defaultSources, ...overrides };
   const player = validatePlayer(src.player);

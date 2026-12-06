@@ -239,7 +239,7 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
   // the replica's clips, filled in once the model has loaded (see update)
   const clipSel = el('select', 'debug__input');
   clipSel.setAttribute('aria-label', 'Replica clip');
-  let clipKey = '';
+  let clipList: string[] | null = null;
   const relicLabel = el('label', 'debug__check');
   relicLabel.append(relic, document.createTextNode(' Force relic guard'));
   player.append(
@@ -436,9 +436,10 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
       const sent = s.encounter.status === 'fighting' ? 1 + Math.min(more, s.encounter.reinforced ?? 0) : 0;
       const st = `Wave ${s.encounter.index + 1}/${c.encounters.list.length} · group ${sent}/${more + 1} · ${s.encounter.status} · Enemies: ${alive}`;
       if (st !== lastOf.status) status.textContent = lastOf.status = st;
-      const clips = h.replicaClips?.() ?? [];
-      if (clips.join() !== clipKey) {
-        clipKey = clips.join();
+      // the animator hands back one list for its whole life: only a new list is read
+      const clips = h.replicaClips?.();
+      if (clips && clips !== clipList) {
+        clipList = clips;
         clipSel.replaceChildren(...clips.map((n) => Object.assign(el('option', '', n), { value: n })));
         clipSel.disabled = clips.length === 0;
       }

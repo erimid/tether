@@ -6,7 +6,7 @@ import type { Content, GameEvent, GameState, Vec2 } from '../rules/types';
 import { getSettings } from '../settings';
 import { createFxLayer, type FxLayer } from './fx';
 import { createEdgeOverlay, type EdgeOverlay } from './overlay';
-import { feelFromEvents, flickerDip, Shake, STEADY_DIP, STEADY_EDGE, VisualClock } from './feel';
+import { feelFromEvents, flickerDip, MAX_VISUAL_FRAME, Shake, STEADY_DIP, STEADY_EDGE, VisualClock } from './feel';
 import { createMaterialKit, PALETTE } from './materials';
 import { buildHold, type Hold } from './scene';
 import { createActorLayer, type ActorLayer } from './actors';
@@ -266,7 +266,8 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       // (real time, not the visual clock: a hit-stop in the same moment must not stretch it)
       const holdWorld = worldHold > 0 && !held;
       if (!held) worldHold = Math.max(0, worldHold - Math.min(realDt, 0.05));
-      actors.update(s, alpha, dt, frozen, calm, holdWorld);
+      // a hit-stop's frames: the replica's swing still gets the real time, to land its cut (see actors.update)
+      actors.update(s, alpha, dt, frozen, calm, holdWorld, frozen && !held ? Math.min(realDt, MAX_VISUAL_FRAME) : 0);
       // event effects hold with the clock (dt = 0); telegraphs keep following the rules
       fx.update(s, dt, actors.enemyPosition, actors.playerPosition(), calm);
       renderer.render(scene, camera);
