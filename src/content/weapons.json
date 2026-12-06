@@ -13,7 +13,7 @@
     "damage": 30,
     "pathRadius": 0.8,
     "invuln": 0.25,
-    "cooldown": 2,
+    "cooldown": 5,
     "minTravel": 1
   }
 }

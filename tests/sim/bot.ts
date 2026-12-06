@@ -78,10 +78,19 @@ export interface EncounterStats {
   damage: number;
   /** the part of `damage` that came from bolts */
   boltDamage: number;
-  /** seconds with the link too shallow for phase step (below link.json phaseMinTier) */
-  lowTime: number;
+  /** seconds of the fight spent in each link tier (0 only human, 1 Synced, 2 Deep, 3 Resonant) */
+  tierTime: [number, number, number, number];
+  /** the deepest tier reached during the fight */
+  topTier: number;
   phases: number;
   phaseDenied: number;
+  /** close dodges paid out, relic guards (blocked hits), relic counter-strikes and the kills those made */
+  closeDodges: number;
+  guards: number;
+  counters: number;
+  relicKills: number;
+  /** every enemy killed in the fight, the relic's kills included */
+  kills: number;
   reached: boolean;
   cleared: boolean;
 }
@@ -261,7 +270,22 @@ class Bot {
   }
 }
 
-const emptyStats = (): EncounterStats => ({ time: 0, damage: 0, boltDamage: 0, lowTime: 0, phases: 0, phaseDenied: 0, reached: false, cleared: false });
+const emptyStats = (): EncounterStats => ({
+  time: 0,
+  damage: 0,
+  boltDamage: 0,
+  tierTime: [0, 0, 0, 0],
+  topTier: 0,
+  phases: 0,
+  phaseDenied: 0,
+  closeDodges: 0,
+  guards: 0,
+  counters: 0,
+  relicKills: 0,
+  kills: 0,
+  reached: false,
+  cleared: false,
+});
 
 /** Plays one whole run (all encounters, or until the bot dies). `maxSeconds` guards against a stalemate. */
 export function runOnce(c: Content, profile: BotProfile, seed: number, maxSeconds = 900): RunResult {
@@ -282,7 +306,8 @@ export function runOnce(c: Content, profile: BotProfile, seed: number, maxSecond
     if (fighting) {
       st.reached = true;
       st.time += STEP;
-      if (s.link.tier < c.link.phaseMinTier) st.lowTime += STEP;
+      st.tierTime[s.link.tier] += STEP;
+      st.topTier = Math.max(st.topTier, s.link.tier);
     }
     for (const ev of events) {
       if (ev.type === 'playerHurt') {
@@ -291,6 +316,14 @@ export function runOnce(c: Content, profile: BotProfile, seed: number, maxSecond
       }
       if (ev.type === 'phase') st.phases += 1;
       if (ev.type === 'phaseDenied') st.phaseDenied += 1;
+      if (ev.type === 'closeDodge') st.closeDodges += 1;
+      if (ev.type === 'relicGuard') st.guards += 1;
+      if (ev.type === 'relicCounter') st.counters += 1;
+      if (ev.type === 'tierUp') st.topTier = Math.max(st.topTier, ev.tier);
+      if (ev.type === 'enemyDied') {
+        st.kills += 1;
+        if (ev.relic) st.relicKills += 1;
+      }
       if (ev.type === 'encounterCleared') stats[ev.index].cleared = true;
       if (ev.type === 'victory') return { won: true, diedIn: -1, time: s.time, encounters: stats, stuckTime };
       if (ev.type === 'defeat') return { won: false, diedIn: idx, time: s.time, encounters: stats, stuckTime };

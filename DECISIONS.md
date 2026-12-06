@@ -227,3 +227,77 @@ Not in this milestone by design: touch controls, phone layouts, music, more than
 - **Other:** "The main character model needs a significant improvement in quality and better combat animations."
 
 Feeds Milestone 2 planning: the link needs a real twist (being redesigned with Eric), and the replica needs a proper model and combat animations.
+
+## Link rework (M1.5) (2026-12-06)
+
+The link is now a depth meter (spec: `docs/superpowers/specs/2026-12-05-link-rework-design.md`). This section covers the last task of the plan: the balance pass and the UI polish pass.
+
+### Balance pass: how it was done
+
+- **The bots now report on the link.** `npm run sim` prints, for each bot and encounter: the share of fight time in each tier, how often each tier was reached, phase steps, close dodges, relic guards and relic counter-strikes per minute, and the share of kills the relic made. A line under each bot gives the whole-run tier shares and in how many of the five waves Tier 3 was reached.
+- **Numbers can be tried without editing files:** `SIM_TUNE='{"link.loss.perDamage":4}' npm run sim`. Over a hundred combinations were tried this way.
+- **Rule tests now carry their own numbers** (`tests/rules/fixedNumbers.ts`), so tuning the shipped numbers no longer breaks them. One test per content file still checks the shipped values.
+
+### Balance pass: results (300 runs per bot)
+
+| | Before this pass | After |
+|---|---|---|
+| Competent bot, share of fight time in Tier 3 (target about 20%) | 88% | 23% |
+| Competent bot, waves in which it reaches Tier 3 (target 4 of 5) | 4.6 | 4.0 (4 or more in 77% of clears) |
+| Competent bot, fight time in tier 0 / 1 / 2 / 3 | 3 / 4 / 4 / 88 % | 32 / 28 / 16 / 23 % |
+| Novice bot, fight time in tier 0 / 1 / 2 / 3 | 3 / 8 / 15 / 74 % | 73 / 18 / 6 / 3 % |
+| Novice bot reaches Tier 1 in a wave | always | 82 to 100% of waves 1 to 4 |
+| Improving bot, fight time in Tier 3 | 86% | 11% |
+| Clears the run: novice / improving / competent / expert | 99 / 100 / 100 / 100 % | 0 / 38 / 93 / 98 % |
+| Time to first clear, first-time session (median; target near 8 min) | 1.9 min | 7.8 min (middle half 6.1 to 9.4) |
+| Attempts to first clear (average) | 1.0 | 3.9 |
+| Novice's first attempt ends in encounter 1 / 2 / 3 / 4 / 5 | nobody died | 0 / 3 / 10 / 83 / 4 % |
+| One full clear, competent bot | 1.3 min | 2.0 min |
+| Phase steps per minute, competent, encounters 2 to 5 | 26 to 27 | 5 to 7 |
+| Relic guards per minute, competent, encounters 2 to 5 | 4 to 6 | 1.3 to 2.1 |
+| Relic counter-strikes per minute, competent, encounters 2 to 5 | 23 to 25 | 4 to 6 |
+| Share of kills made by the relic, competent | 5 to 8% | 3 to 4% |
+| Close dodges per minute: novice / competent | about 5 / 1.3 | about 5.5 / 1.8 |
+
+Before this pass the new link made the game far too easy: every bot sat at the top tier nearly all the time, the phase step was free every 2 seconds, and nobody died. Milestone 1's numbers for comparison: first clear 7.7 minutes, clears 0 / 46 / 96 / 100 %, novice first attempt ending in encounter 4 in 89% of cases.
+
+Against the targets:
+
+- **Tier 3 about a fifth of fight time, reached in at least 4 of 5 waves (competent):** 23% and 4.0. Wave 1 is six rushers and over in six seconds, so Tier 3 there is a coin flip (49%); waves 2 to 5 reach it 82 to 88% of the time.
+- **Novice reaches Tier 1 regularly and Tier 3 rarely:** Tier 1 in nearly every wave, Tier 3 for 3% of fight time.
+- **First clear near 8 minutes:** 7.8.
+- **Encounter 4 is the first likely killer:** 83% of novice first attempts end there. 13% now end in encounter 2 or 3 (it was 7% in Milestone 1).
+
+### Balance pass: what changed, and why
+
+How the meter behaves now, in one line each: **a clean kill is worth about 13 depth; a hit costs about one tier; the elite's hit knocks you right out; the link settles most of the way back between waves.**
+
+Link (`link.json`):
+
+- **Depth lost per point of damage 0.6 → 5.** At 0.6 a hit cost 5 depth and one kill gave 13, so the meter only ever went up. Now a rusher's hit costs 28 to 40 depth (less the deeper you are, because the body takes less damage), a bolt 18 to 25, and the elite's hit 84 or more. "Get hit and you drop a tier" is easy to read, and it is the only thing that separates a careful player from a careless one on this meter.
+- **Between waves the link settles toward the baseline at 32 per second, was 3.** A wave break is 2 seconds, so depth falls by up to 64: from a full meter you start the next wave at 36 (still Synced); from anything under 84 you start at the baseline of 20. From below the baseline it comes back up to 20 just as fast. This is what makes Tier 3 a peak you climb to in each wave, not a place you live. At 3 per second the competent bot spent 50 to 70% of the fight in Tier 3 whatever else was tried. **This is faster than the design's wording ("eases slowly… you start each wave from roughly where you were").** The design marks the rate as tuning, and Eric's target (a regular peak, about a fifth of the fight) could not be met without it. If the drop between waves feels like losing a reward, this is the number to lower first, and Tier 3 time will go up.
+- **Tier thresholds 33 / 66 / 90 → 30 / 60 / 90.** Evenly spaced, and Synced is now one clean kill from the baseline, so the first tier-up comes within seconds of a wave starting.
+- **Jammer pull 10 → 12 per second.** Kills add depth quickly in a busy fight, so at 10 a jammer barely held the meter back.
+- **Relic guard cooldown 6 to 3 seconds → 8 to 5** (at depth 90 to 100). At 6 to 3 the guard blocked most hits at Tier 3, and because hits are what drop you out of Tier 3, it kept itself switched on.
+- **Relic counter-strike cooldown 4 to 2 seconds → 5 to 3.** Its damage (20) is unchanged. See "Decisions on parked items".
+- **Unchanged:** depth gains (hit 2, finisher 4, kill 5, phase kill 6, close dodge 10), the baseline (20), the tier bonuses (speed, damage taken, regeneration, finisher), the pull-away numbers and the close-dodge window. Slower gains were tried: they make Tier 3 rarer but also stop the bot reaching it in most waves.
+
+Phase step (`weapons.json`):
+
+- **Cooldown 2 → 5 seconds.** It no longer costs link, so the cooldown is its only limit. At 2 seconds the competent bot used it 27 times a minute and it did most of the killing. 5 seconds is what Milestone 1 allowed at best.
+
+Enemies (`encounters.json`, `enemies.json`): the replica is stronger at depth, so the later fights got a matching nudge. Encounters 1 to 3 are untouched.
+
+- **Encounter 4: one more shooter in every group** (3, 3, 2, 3, 2; was 2, 2, 1, 2, 1), five more enemies in all.
+- **Encounter 5: one more shooter in the second and last groups** (2 and 2; was 1 and 1).
+- **Elite health 300 → 340 and lunge damage 20 → 24.** The faster attacks and stronger finisher at depth were ending it early.
+- Shooters were chosen because adding rushers backfired: more rushers are more kills, more depth and an easier fight. Raising rusher and bolt damage everywhere was also tried; it made encounters 2 and 3 kill a third of novice first attempts.
+
+### Decisions on parked items (balance)
+
+- **A dash on the spot inside the close-dodge window still counts as a close dodge.** The dash makes you untouchable for 0.15 seconds, the same length as the window, so the lunge passes through you. That is a dodge by timing, which the design allows ("dashing through or out of an attack"), and it is harder than stepping aside. Kept.
+- **The relic's counter-strike does not trivialise fights.** After this pass it fires 4 to 6 times a minute for the competent bot and makes 3 to 4% of the kills. It cannot kill any enemy from full health in one strike (20 damage; the weakest enemy has 25).
+- **A phase-step kill gives 6 depth instead of the normal 5, not both.** Kept: the phase step already kills several enemies at once, so stacking would make it the fastest way up by far.
+- **Tiers speed up walking, not the dash.** Kept: the dash is the dodge, and a dodge that changes length with the meter would make close dodges harder to learn.
+- **A hit from in front waits until the end of its step when the relic's guard is ready.** This is so that a hit from behind in the same step gets the guard first. The wait is one sixtieth of a second and always works out the same way.
+- **New rule test:** the ship pulls away at Tier 3 with a jammer nearby. Depth drops to the cap at once, sinks to 0 and stops there, the relic guards nothing below Tier 3, and when the pull-away ends and the jammer is dead the link climbs back to Tier 3 and the relic guards again.
