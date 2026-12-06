@@ -4,7 +4,7 @@
   "tiers": [30, 60, 90],
   "gain": { "hit": 2, "finisher": 4, "kill": 5, "phaseKill": 6, "closeDodge": 10 },
   "loss": { "perDamage": 5, "jammerPerSec": 12 },
-  "settleTowardBaselinePerSec": 32,
+  "settleTowardBaselinePerSec": 20,
   "pullAway": { "duration": 10, "sinkPerSec": 4, "cap": 50 },
   "tierMods": [
     { "moveSpeed": 1.0, "attackSpeed": 1.0, "damageTaken": 1.0, "regenPerSec": 0, "finisherDamage": 1.0 },
