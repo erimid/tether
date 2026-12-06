@@ -3,6 +3,8 @@
     /opt/bl/bin/python tools/replica/build.py             writes public/models/replica.glb
     /opt/bl/bin/python tools/replica/build.py --preview   also renders check views of that file
                                                           to screenshots/replica/
+    /opt/bl/bin/python tools/replica/build.py --clips     also renders a contact sheet of every
+                                                          animation clip to screenshots/replica/clips/
 
 See README.md in this folder for what the file contains.
 """
@@ -17,6 +19,7 @@ import bmesh  # after bpy: it lives inside it
 from mathutils import Matrix, Vector
 
 import body as B
+import clips as C
 import parts as P
 import suit as S
 
@@ -98,7 +101,11 @@ def export(path=OUT):
         filepath=path, export_format='GLB',
         export_draco_mesh_compression_enable=False,
         export_image_format='WEBP', export_image_quality=85,
-        export_animations=False, export_skins=True, export_morph=False,
+        # one clip per NLA track (see clips.py), a key on every frame, every clip carrying the same bones
+        export_animations=True, export_animation_mode='NLA_TRACKS', export_force_sampling=True,
+        export_optimize_animation_size=True, export_optimize_animation_keep_anim_armature=True,
+        export_anim_slide_to_zero=False, export_reset_pose_bones=True, export_def_bones=False,
+        export_skins=True, export_morph=False,
         export_cameras=False, export_lights=False, export_extras=False,
         export_tangents=False, export_vertex_color='NONE',
         export_apply=False, export_yup=True,
@@ -189,27 +196,28 @@ def _render(name, w, h, samples):
     print('rendered', s.render.filepath)
 
 
-def preview(path=OUT, pose=True, tag=''):
-    """Load the exported file into an empty scene, pose it and render the check views."""
+def _stage(path):
+    """Load the exported file into an empty scene on the concept sheet's stage. Returns (rig, the rest pose's lowest point)."""
     s = B.reset_scene()
     s.render.engine = 'CYCLES'
     s.cycles.device = 'CPU'
     s.cycles.use_denoising = True
     s.view_settings.view_transform = 'AgX'
     s.view_settings.look = 'AgX - Medium High Contrast'
+    s.render.fps = C.FPS
     w = bpy.data.worlds.new('w')
     w.use_nodes = True
     w.node_tree.nodes['Background'].inputs[0].default_value = (0.012, 0.014, 0.022, 1)
     s.world = w
     bpy.ops.import_scene.gltf(filepath=path)
     rig = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
+    if rig.animation_data:
+        rig.animation_data.action = None
     # in the file the lights sit at strength 1 for the game to drive; show them lit, as in the concept
     for name, strength in (('light', 22), ('relic', 30)):
         bpy.data.materials[name].node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = strength
     for pb in rig.pose.bones:
         pb.rotation_mode = 'QUATERNION'
-    if pose:
-        pose_ready(rig)
     # keep each piston half aimed at its partner, as the game does every frame
     for o in bpy.data.objects:
         if o.name.startswith('piston_'):
@@ -217,15 +225,10 @@ def preview(path=OUT, pose=True, tag=''):
             c = o.constraints.new('DAMPED_TRACK')
             c.target = bpy.data.objects[other]
             c.track_axis = 'TRACK_Z'
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    lowest = min((o.evaluated_get(dg).matrix_world @ v.co).z
-                 for o in bpy.data.objects if o.type == 'MESH' and o.name in ('undersuit', 'toe_l', 'toe_r', 'boot_l', 'boot_r')
-                 for v in o.evaluated_get(dg).data.vertices)
-    rig.location.z -= lowest
     # the concept sheet's stage
     bpy.ops.mesh.primitive_plane_add(size=40)
     floor = bpy.context.active_object
+    floor.name = 'floor'
     fm = bpy.data.materials.new('floor')
     fm.use_nodes = True
     fb = fm.node_tree.nodes['Principled BSDF']
@@ -237,6 +240,24 @@ def preview(path=OUT, pose=True, tag=''):
     _light('rim', (1.6, 2.4, 2.6), 520, (0.65, 0.72, 1.0), 1.0)
     _light('rim2', (-2.0, 2.2, 1.6), 220, (0.62, 0.48, 1.0), 1.0)
     _light('face', (-0.8, -2.2, 1.9), 35, (1.0, 0.85, 0.7), 0.6, target=(0, 0, 1.7))
+    return rig
+
+
+def _lowest():
+    """The lowest point of the suit in the current pose."""
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    return min((o.evaluated_get(dg).matrix_world @ v.co).z
+               for o in bpy.data.objects if o.type == 'MESH' and o.name in ('undersuit', 'toe_l', 'toe_r', 'boot_l', 'boot_r')
+               for v in o.evaluated_get(dg).data.vertices)
+
+
+def preview(path=OUT, pose=True, tag=''):
+    """Load the exported file into an empty scene, pose it and render the check views."""
+    rig = _stage(path)
+    if pose:
+        pose_ready(rig)
+    rig.location.z -= _lowest()
     os.makedirs(SHOTS, exist_ok=True)
     _camera((-1.9, -4.2, 1.25), (0.05, 0, 0.98), lens=58)
     _render(f'{tag}front.png', 733, 1000, 48)
@@ -250,12 +271,107 @@ def preview(path=OUT, pose=True, tag=''):
     _render(f'{tag}iso.png', 240, 240, 48)
 
 
+SHEET_FRAMES = 6
+SHEET_CELL = 300
+
+
+def clip_sheets(path=OUT, only=None, out=None):
+    """A contact sheet per clip, read back from the exported file.
+
+    Six frames, left to right: the clip's key moments (clips.SHEET_TIMES), or spread evenly from
+    its start to its end. Top row: the game's camera angle. Bottom row: from the character's right
+    side (he faces right in the picture).
+    Saved to screenshots/replica/clips/<clip>.jpg.
+    """
+    import numpy as np
+    out = out or os.path.join(SHOTS, 'clips')
+    os.makedirs(out, exist_ok=True)
+    rig = _stage(path)
+    ground = _lowest()
+    bpy.data.objects['floor'].location.z = ground
+    s = bpy.context.scene
+    s.render.resolution_x = s.render.resolution_y = SHEET_CELL
+    s.render.resolution_percentage = 100
+    s.cycles.samples = 12
+    iso = Vector((1, -1, 0.816)).normalized()
+    views = [
+        (tuple(Vector((0, 0, 0.85)) + iso * 20), (0, 0, 0.85)),
+        ((-20, 0, 0.9), (0, 0, 0.9)),
+    ]
+    tmp = os.path.join(out, '_cell.png')
+    for act in sorted(bpy.data.actions, key=lambda a: a.name):
+        if only and act.name not in only:
+            continue
+        rig.animation_data.action = act
+        rig.animation_data.action_slot = act.slots[0]
+        f0, f1 = act.frame_range
+        sheet = np.zeros((SHEET_CELL * len(views), SHEET_CELL * SHEET_FRAMES, 4), dtype=np.float32)
+        times = C.SHEET_TIMES.get(act.name)
+        for col in range(SHEET_FRAMES):
+            f = times[col] * C.FPS if times else f0 + (f1 - f0) * col / (SHEET_FRAMES - 1)
+            s.frame_set(int(f), subframe=f - int(f))
+            for row, (loc, target) in enumerate(views):
+                _camera(loc, target, ortho=C.SHEET_SPAN.get(act.name, 2.5))
+                s.render.filepath = tmp
+                bpy.ops.render.render(write_still=True)
+                bpy.data.objects.remove(s.camera)
+                img = bpy.data.images.load(tmp)
+                px = np.empty(SHEET_CELL * SHEET_CELL * 4, dtype=np.float32)
+                img.pixels.foreach_get(px)
+                bpy.data.images.remove(img)
+                y = SHEET_CELL * (len(views) - 1 - row)
+                sheet[y:y + SHEET_CELL, col * SHEET_CELL:(col + 1) * SHEET_CELL] = px.reshape(SHEET_CELL, SHEET_CELL, 4)
+        sheet[:, ::SHEET_CELL, :3] = 0.25  # cell borders
+        img = bpy.data.images.new('sheet', SHEET_CELL * SHEET_FRAMES, SHEET_CELL * len(views), alpha=False)
+        img.pixels.foreach_set(sheet.ravel())
+        img.filepath_raw = os.path.join(out, f'{act.name}.jpg')
+        img.file_format = 'JPEG'
+        img.save(quality=88)
+        bpy.data.images.remove(img)
+        print('sheet', act.name, f'{(f1 - f0) / C.FPS:.3f} s')
+    if os.path.exists(tmp):
+        os.remove(tmp)
+
+
+def add_clips(lib):
+    """Writes the animation clips onto the rig and prints the numbers src/content/replica.json carries."""
+    rig = bpy.data.objects['Armature']
+    sk, frames = C.add_clips(rig, lib)
+    # the game stands the replica REPLICA_HEIGHT (1.45) units tall in its ready stance (src/render/replica/view.ts)
+    for pb in rig.pose.bones:
+        pb.rotation_mode = 'QUATERNION'
+    pose_ready(rig)
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    zs = [(o.evaluated_get(dg).matrix_world @ v.co).z
+          for o in bpy.data.objects if o.type == 'MESH' for v in o.evaluated_get(dg).data.vertices]
+    for pb in rig.pose.bones:
+        pb.rotation_quaternion = (1, 0, 0, 0)
+    bpy.context.view_layer.update()
+    scale = GAME_HEIGHT / (max(zs) - min(zs))
+    m = C.measure(sk, frames, scale)
+    print(f'clips: {len(frames)}, {sum(len(f) - 1 for f in frames.values()) / C.FPS:.2f} s in all; '
+          f'game scale {scale:.4f} units per metre')
+    for name, seconds in m['duration'].items():
+        print(f'  {name}: {seconds:.3f} s')
+    print('  hitTime (measured): ' + ', '.join(f'{t:.3f}' for t in m['hitTime']))
+    mean, low, high, n = m['runSpeed']
+    print(f'  runSpeed (measured): {mean:.2f} units/s (average of {n} planted frames, which run from {low:.2f} to {high:.2f})')
+
+
+GAME_HEIGHT = 1.45
+
+
 if __name__ == '__main__':
     args = sys.argv[1:]
-    if '--preview-only' not in args:
+    if '--preview-only' not in args and '--clips-only' not in args:
+        lib = C.read_library(C.LIBRARY)
         build()
+        add_clips(lib)
         export()
     if '--preview' in args or '--preview-only' in args:
         preview()
         if '--rest' in args:
             preview(pose=False, tag='rest-')
+    if '--clips' in args or '--clips-only' in args:
+        clip_sheets()

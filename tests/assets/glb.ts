@@ -17,6 +17,12 @@ export interface GltfPrimitive {
   material?: number;
   mode?: number;
 }
+export interface GltfAnimation {
+  name?: string;
+  channels: { sampler: number; target: { node?: number; path: string } }[];
+  /** `input` is the accessor of key times (seconds), `output` the accessor of values */
+  samplers: { input: number; output: number; interpolation?: string }[];
+}
 export interface GltfJson {
   nodes?: GltfNode[];
   meshes?: { name?: string; primitives: GltfPrimitive[] }[];
@@ -24,6 +30,7 @@ export interface GltfJson {
   accessors?: { count: number; min?: number[]; max?: number[] }[];
   skins?: { joints: number[] }[];
   images?: { mimeType?: string; uri?: string }[];
+  animations?: GltfAnimation[];
   extensionsUsed?: string[];
   extensionsRequired?: string[];
 }
@@ -50,4 +57,9 @@ export function triangleCount(json: GltfJson): number {
     }
   }
   return n;
+}
+
+/** A clip's length in seconds: the latest key time across its tracks (accessors of key times carry their max). */
+export function clipDuration(json: GltfJson, clip: GltfAnimation): number {
+  return Math.max(0, ...clip.samplers.map((s) => json.accessors?.[s.input]?.max?.[0] ?? 0));
 }
