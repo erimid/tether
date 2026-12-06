@@ -34,6 +34,8 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'shots') {
   showcase = applyShowcase(state, content, location.search);
 }
 let frozen = showcase?.frozen ?? false;
+// the closer shot's camera scale is set once here; the renderer keeps it through every re-fit
+if (showcase) view.setCameraScale(showcase.cameraScale);
 
 // Keyboard and mouse. Screen points are client px (x = clientX, z = clientY);
 // the renderer projects them onto the floor. Until the mouse moves, the player
@@ -230,7 +232,7 @@ startLoop(
     if (menus.blocking) {
       // title or pause: the scene holds still, effects included
       holdFxAt ??= view.fxTime();
-      view.render(state, 0.999999, [], { holdFxAt, cameraScale: showcase?.cameraScale });
+      view.render(state, 0.999999, [], { holdFxAt });
       if (menus.state === 'paused') menus.setStats(stats(), !wideNow);
       return;
     }
@@ -239,7 +241,7 @@ startLoop(
       // showcase freeze: the effects run on for `fxHold` seconds, then hold, so
       // a screenshot catches a slash or a flash mid-flight
       holdFxAt ??= view.fxTime() + (showcase?.fxHold ?? 0);
-      view.render(state, 0.999999, events, { holdFxAt, cameraScale: showcase?.cameraScale });
+      view.render(state, 0.999999, events, { holdFxAt });
     } else {
       view.render(state, alpha, events);
     }

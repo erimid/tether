@@ -20,7 +20,12 @@ export interface GameRenderer {
    * `opts.holdFxAt`: the effects clock (see fxTime) never runs past this, so
    * a pause menu or a frozen screenshot holds every effect mid-flight.
    */
-  render(s: GameState, alpha: number, events: GameEvent[], opts?: { holdFxAt?: number; cameraScale?: number }): void;
+  render(s: GameState, alpha: number, events: GameEvent[], opts?: { holdFxAt?: number }): void;
+  /**
+   * Shots-only `?showcase=closer`: scales the view box about its centre. It
+   * sticks: every camera re-fit (resize, arena rebuild) applies it again.
+   */
+  setCameraScale(scale: number): void;
   /**
    * Seconds on the effects clock. It runs in real time except during a
    * hit-stop, which is visual only: rule time never pauses for it.
@@ -90,6 +95,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
     container.appendChild(note);
     return {
       render() {},
+      setCameraScale() {},
       fxTime: () => 0,
       viewRect: () => canvas.getBoundingClientRect(),
       screenToFloor: () => null,
@@ -148,6 +154,8 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   const camera = createIsoCamera(new THREE.Vector3(8, 0, 6));
   let size = { w: 0, h: 0 };
   let framed = false;
+  /** shots-only closer view: the view box scale about its centre (1 = normal) */
+  let cameraScale = 1;
 
   const resize = (): void => {
     size = layout();
@@ -182,17 +190,21 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
 
   return {
     replicaReady,
+    setCameraScale(scale) {
+      cameraScale = scale;
+      // re-fit on the next frame so the new scale applies even after framing
+      framed = false;
+    },
     render(s, alpha, events, ropts) {
       ensureHold(s);
       if (!framed && hold) {
         fitCamera(camera, size.w / size.h, boxCorners(hold.bounds));
         // shots-only `?showcase=closer`: the view box scaled about its centre
-        const k = ropts?.cameraScale ?? 1;
-        if (k !== 1) {
+        if (cameraScale !== 1) {
           const cx = (camera.left + camera.right) / 2;
           const cy = (camera.top + camera.bottom) / 2;
-          const hw = ((camera.right - camera.left) / 2) * k;
-          const hh = ((camera.top - camera.bottom) / 2) * k;
+          const hw = ((camera.right - camera.left) / 2) * cameraScale;
+          const hh = ((camera.top - camera.bottom) / 2) * cameraScale;
           camera.left = cx - hw;
           camera.right = cx + hw;
           camera.top = cy + hh;
