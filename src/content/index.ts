@@ -172,6 +172,12 @@ export interface EncountersContent {
  * Times in seconds, sizes in arena units unless a name says otherwise.
  */
 export interface FxContent {
+  /**
+   * The colour of the player's own moves: the arc cutter's slash, the phase-step
+   * trail, the replica's visor and blade edge. Never the relic's violet: violet
+   * in the fight means the relic (or the link to it) and nothing else.
+   */
+  player: { hue: string };
   /** each enemy kind's own colour (rim light, eyes, telegraphs), as "#rrggbb" */
   enemyHues: Record<EnemyKindName, string>;
   /** visual-only freeze on a hit; `heavy` is used for combo hit 3, phase-step hits and kills */
@@ -217,6 +223,8 @@ export interface FxContent {
     floorSize: TierValues;
     body: TierValues;
     bleed: TierValues;
+    /** thin rings on the deck round the replica, one per tier reached (at these radii), so the tiers can be counted */
+    rings: { radius: [number, number, number]; width: number; opacity: number };
     easePerSec: number;
     breatheHz: number;
     breatheDepth: number;
@@ -239,15 +247,36 @@ export interface FxContent {
     downOpacity: number;
     kick: number;
     kickLife: number;
+    /** tier-up: how much the replica swells with the kick (0.07 = 7%) and how much brighter its floor pool gets */
+    swell: number;
+    floorBoost: number;
+    /** tier-down: how far the rim light dips for a moment (0-1) */
+    dip: number;
+    /** the "no" ring when phase step is refused: shrinks from `from` to `to` (radius), at this opacity */
+    deny: { from: number; to: number; opacity: number };
     calmScale: number;
   };
   /**
-   * Close dodge: the view holds for `hold` seconds (visual only, like a hit-stop),
-   * then `echoes` pale after-images of the last `echoSpan` seconds hang behind the
-   * replica for `life`; `sheen` is the pale glow on the replica, `edgeOpacity` the
-   * pale breath round the screen edge. `hue` is not the relic's colour on purpose.
+   * Close dodge: the enemies and bolts hold still for `hold` seconds while the
+   * replica keeps moving (visual only: the rules never stop, and the player's own
+   * response is never frozen). `echoes` pale after-images of the last `echoSpan`
+   * seconds hang behind the replica for `life`; `sheen` is the pale glow on the
+   * replica, `edgeOpacity` the pale breath round the screen edge, `ring` the pale
+   * ring spreading on the deck. `hue` is not the relic's colour on purpose.
+   * `calmScale`: brightness of all of it with "reduce flashing" on (0-1).
    */
-  closeDodge: { hue: string; hold: number; life: number; echoes: number; echoSpan: number; echoOpacity: number; sheen: number; edgeOpacity: number };
+  closeDodge: {
+    hue: string;
+    hold: number;
+    life: number;
+    echoes: number;
+    echoSpan: number;
+    echoOpacity: number;
+    sheen: number;
+    edgeOpacity: number;
+    ring: { life: number; from: number; to: number; opacity: number };
+    calmScale: number;
+  };
   /**
    * Everything the relic does is drawn in `hue` and nothing else uses these shapes.
    * `glyph`: the marker above the replica (`life` seconds, the last `fade` fading).
@@ -259,7 +288,8 @@ export interface FxContent {
    */
   relic: {
     hue: string;
-    glyph: { life: number; fade: number; size: number; height: number };
+    /** `pop`: how far it overshoots its size as it lands, over `popTime` seconds; `glowScale`, `glowOpacity`: the soft glow behind it */
+    glyph: { life: number; fade: number; size: number; height: number; pop: number; popTime: number; glowScale: number; glowOpacity: number };
     guard: { life: number; distance: number; arcDeg: number; height: number; coverOpacity: number; shake: number };
     counter: { life: number; extend: number; width: number; height: number; shake: number };
     spark: { life: number; size: number; killSize: number };
@@ -736,6 +766,7 @@ function validateFx(raw: unknown): FxContent {
   const arcDeg = r.num('relic.guard.arcDeg', { min: 20 });
   if (arcDeg > 180) throw new ContentError(file, `field "relic.guard.arcDeg" must be at most 180 (got ${arcDeg})`);
   return {
+    player: { hue: hue('player.hue') },
     enemyHues,
     hitStop: { hit: size('hitStop.hit'), heavy: size('hitStop.heavy') },
     shake: {
@@ -788,6 +819,11 @@ function validateFx(raw: unknown): FxContent {
       floorSize: perTier('depthGlow.floorSize', time),
       body: perTier('depthGlow.body', unit),
       bleed: perTier('depthGlow.bleed', unit),
+      rings: {
+        radius: list('depthGlow.rings.radius', 3, time) as [number, number, number],
+        width: time('depthGlow.rings.width'),
+        opacity: unit('depthGlow.rings.opacity'),
+      },
       easePerSec: time('depthGlow.easePerSec'),
       breatheHz: size('depthGlow.breatheHz'),
       breatheDepth: unit('depthGlow.breatheDepth'),
@@ -803,6 +839,10 @@ function validateFx(raw: unknown): FxContent {
       downOpacity: unit('tierPulse.downOpacity'),
       kick: size('tierPulse.kick'),
       kickLife: time('tierPulse.kickLife'),
+      swell: size('tierPulse.swell'),
+      floorBoost: size('tierPulse.floorBoost'),
+      dip: unit('tierPulse.dip'),
+      deny: { from: time('tierPulse.deny.from'), to: time('tierPulse.deny.to'), opacity: unit('tierPulse.deny.opacity') },
       calmScale: unit('tierPulse.calmScale'),
     },
     closeDodge: {
@@ -814,10 +854,26 @@ function validateFx(raw: unknown): FxContent {
       echoOpacity: unit('closeDodge.echoOpacity'),
       sheen: unit('closeDodge.sheen'),
       edgeOpacity: unit('closeDodge.edgeOpacity'),
+      ring: {
+        life: time('closeDodge.ring.life'),
+        from: time('closeDodge.ring.from'),
+        to: time('closeDodge.ring.to'),
+        opacity: unit('closeDodge.ring.opacity'),
+      },
+      calmScale: unit('closeDodge.calmScale'),
     },
     relic: {
       hue: hue('relic.hue'),
-      glyph: { life: time('relic.glyph.life'), fade: size('relic.glyph.fade'), size: time('relic.glyph.size'), height: size('relic.glyph.height') },
+      glyph: {
+        life: time('relic.glyph.life'),
+        fade: size('relic.glyph.fade'),
+        size: time('relic.glyph.size'),
+        height: size('relic.glyph.height'),
+        pop: size('relic.glyph.pop'),
+        popTime: time('relic.glyph.popTime'),
+        glowScale: time('relic.glyph.glowScale'),
+        glowOpacity: unit('relic.glyph.glowOpacity'),
+      },
       guard: {
         life: time('relic.guard.life'),
         distance: time('relic.guard.distance'),

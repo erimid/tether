@@ -301,3 +301,42 @@ Enemies (`encounters.json`, `enemies.json`): the replica is stronger at depth, s
 - **Tiers speed up walking, not the dash.** Kept: the dash is the dodge, and a dodge that changes length with the meter would make close dodges harder to learn.
 - **A hit from in front waits until the end of its step when the relic's guard is ready.** This is so that a hit from behind in the same step gets the guard first. The wait is one sixtieth of a second and always works out the same way.
 - **New rule test:** the ship pulls away at Tier 3 with a jammer nearby. Depth drops to the cap at once, sinks to 0 and stops there, the relic guards nothing below Tier 3, and when the pull-away ends and the jammer is dead the link climbs back to Tier 3 and the relic guards again.
+
+### UI polish pass: what changed, and why
+
+Before and after screenshots: `screenshots/link-polish-before-*.png` and `link-polish-after-*.png` (a busy fight at Tier 3, a relic guard, and the debug panel at 1280×720, 2560×1080, 3440×1440 and 1024×600; the four tiers on the replica at 1280×720).
+
+- **Violet now means the relic, and only the relic.** The player's own slash, phase-step trail, visor and blade edge were the same violet as the relic's guard and counter-strike. They are now a pale ice blue (`fx.json` `player.hue`), in the same family as the pale close-dodge effect and the white flash on an enemy you hit. Still violet, on purpose: the link meter, the glow and rings on the replica that show link depth, the tier-change rings, and everything the relic does.
+- **Each tier looks different on the replica, and can be counted.** Tiers 0, 1 and 2 looked almost the same. Now a thin ring sits on the deck round the replica for each tier reached: one for Synced, two for Deep, three for Resonant. The seams of light on the body start at Deep (they were Resonant only) and are brightest at Resonant. At Tier 0 the rim light and floor glow are a little dimmer than before, so the first tier-up shows.
+- **A close dodge no longer freezes the replica.** The whole picture used to stop for 0.07 seconds, which in the middle of a dodge can read as the game not responding. Now only the enemies and bolts hold still, for 0.1 seconds, while the replica keeps moving. The rules never stop either way.
+- **"Reduce flashing" now covers three effects it missed:** the pale sheen on the replica after a close dodge, the white core of the relic's lash, and the ring of the relic's diamond burst. Shapes and colours stay; the bright peaks drop.
+- **Debug panel no longer covers the right-hand panel on wide screens.** At 2560×1080 and 3440×1440 it sat on top of the Controls, Run and Best lists. It now sits inside the game view's right edge, as it does on a normal screen. An automatic check confirms it covers no other panel, the meters, the wave counter, the phase-step box or the version badge at all four sizes.
+- **Link meter:** a pale ghost bar now trails behind the fill, showing what a hit or a jammer just took (the health bar already did this). A hit now costs about a tier, so this is the main thing to read after being hit.
+- **Tier changes on the HUD:** going up keeps the sharp beat on the bar (now violet-white, was pure white) and the name popping in, a little quicker (0.38 s, was 0.45). Going down no longer flashes: the bar dims for a moment and the new name settles in. Tiers change often now, and a white flash for losing one sent the wrong message.
+- **Relic readability in a busy fight:** the marker above the replica stays 0.8 seconds (was 0.6) and the lash 0.32 seconds (was 0.28), so there is more time to notice them among the other effects.
+- **Effect numbers moved out of code into `fx.json`:** the refused-phase-step ring, the close-dodge ring, the replica's swell and dip on a tier change, and the relic marker's pop and glow.
+- **Smoke test:** the debug check now waits for the next wave before pressing the tier buttons, because the link settles quickly between waves, and has a longer time limit.
+
+### Known issues (M1.5)
+
+Balance:
+
+- **The two Tier 3 targets pull against each other.** Anything that makes Tier 3 easier to reach in every wave also makes it easier to stay in. The numbers meet both for the competent bot (23% of fight time, 4.0 of 5 waves), but only with the fast settle between waves. People are less steady than the bots, so expect less Tier 3 time than the table for the same skill.
+- **The link drops fast between waves** (up to 64 depth in the 2-second break). It may read as losing a reward. Lowering `settleTowardBaselinePerSec` fixes that and raises Tier 3 time.
+- **Tier 3 is a coin flip in wave 1** (six rushers, six seconds), so "4 of 5 waves" really means waves 2 to 5.
+- **Any hit at Tier 0 empties the link**, and a hit usually drops you out of Tier 3. One result: the relic's counter-strike "when you are hit" now rarely fires, because the hit has already taken you below Tier 3. It still fires when an enemy comes close and after a guard.
+- **Late dodgers get more close dodges.** The novice bot reacts late and so lands about three times as many close dodges as the competent bot, which dodges early. The bots never dodge late on purpose, as a person chasing the bonus would.
+- **Ignoring jammers is still no worse than hunting them for the bots** (25% of the fight in Tier 3 against 23%, and a slightly faster clear). If that holds in the playtest, raise the jammer pull (12) first.
+- **Encounters 2 and 3 now end 13% of novice first attempts** (7% in Milestone 1).
+- **Debug tier buttons between waves:** the link settles away from the chosen tier within a second or two. In a fight it stays put.
+- **Sound is unchanged and untested by ear.** A tier change now happens every few seconds, and up to two falling tones play in each wave break.
+
+Look and feel:
+
+- **The HUD and menus still use violet as their accent colour** (panel titles, the phase-step box, borders). Only the fight view was retinted. The replica's see-through outline behind a pillar is also still violet.
+- **The close-dodge hold has only been checked in still frames.** Whether 0.1 seconds of the world holding feels good needs hands on the game (`fx.json` `closeDodge.hold`; 0 turns it off).
+- **The tier rings sit on the deck under the replica**, so a jammer's field or a lunge lane over the same spot makes them harder to pick out. The seams and rim light carry the tier then.
+- **The debug panel still covers part of the game view,** and its text is small at 3440×1440.
+- **A few effect numbers are still in code** (the guard's floor arc and flash, the phase trail's fade).
+
+Code, left for the final review: the same small distance helper exists in two rule files, and the movement, relic and weapons rules import each other in a loop.
