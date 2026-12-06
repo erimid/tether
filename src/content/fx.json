@@ -24,6 +24,11 @@
     "breatheDepth": 0.22,
     "veinSpeed": 1.4
   },
+  "suit": {
+    "lights": [0.5, 0.8, 1.05, 1.3],
+    "relicSlit": [0.6, 0.75, 0.9, 1.1],
+    "rim": { "strength": [0.6, 1.0, 1.5, 2.1], "power": 3.5, "relicFlash": 3.2 }
+  },
   "tierPulse": { "upLife": 0.4, "downLife": 0.55, "denyLife": 0.22, "radius": [1.3, 1.7, 2.2], "stagger": 0.07, "upOpacity": 0.95, "downOpacity": 0.4, "kick": 1.6, "kickLife": 0.3, "swell": 0.07, "dip": 0.5, "floorBoost": 0.5, "deny": { "from": 0.95, "to": 0.5, "opacity": 0.6 }, "calmScale": 0.5 },
   "closeDodge": { "hue": "#cfe0ff", "hold": 0.1, "life": 0.5, "echoes": 4, "echoSpan": 0.24, "echoOpacity": 0.5, "sheen": 0.75, "edgeOpacity": 0.3, "ring": { "life": 0.35, "from": 0.5, "to": 1.5, "opacity": 0.7 }, "calmScale": 0.45 },
   "relic": {

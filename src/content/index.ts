@@ -212,6 +212,20 @@ export interface FxContent {
   /** ship pulling away: edge pulse rate and strength, and how deep the cabin lights dip (0-1) */
   pullAway: { pulseHz: number; edgeOpacity: number; flickerDepth: number };
   /**
+   * The replica model's own lights. One value per tier (0-3) in each list; changes ease
+   * in at depthGlow.easePerSec. `lights`: strength of the seam, actuator and ear lights
+   * (1 = the player's hue at full strength; above 1 they whiten). `relicSlit`: strength of
+   * the violet chest slit and power core. `rim`: the edge light on the suit, in the
+   * player's hue: `strength` per tier, `power` how tight to the edge it sits (higher =
+   * thinner), `relicFlash` its strength at the peak of a relic guard or counter, when it
+   * turns the relic's violet.
+   */
+  suit: {
+    lights: TierValues;
+    relicSlit: TierValues;
+    rim: { strength: TierValues; power: number; relicFlash: number };
+  };
+  /**
    * How the replica shows link depth. Each list has one value per tier (0-3):
    * `rim` edge-light strength, `floor` the pool of light under it (opacity) and
    * `floorSize` its size (x), `body` violet glow in the body itself (0-1), `bleed`
@@ -848,6 +862,11 @@ function validateFx(raw: unknown): FxContent {
       pulseHz: size('pullAway.pulseHz'),
       edgeOpacity: unit('pullAway.edgeOpacity'),
       flickerDepth: unit('pullAway.flickerDepth'),
+    },
+    suit: {
+      lights: perTier('suit.lights', size),
+      relicSlit: perTier('suit.relicSlit', size),
+      rim: { strength: perTier('suit.rim.strength', size), power: time('suit.rim.power'), relicFlash: size('suit.rim.relicFlash') },
     },
     depthGlow: {
       rim: perTier('depthGlow.rim', size),

@@ -19,11 +19,15 @@ export interface ReplicaView {
   /**
    * The suit lights and flashes. `level`: suit light strength (see lightLevel).
    * `relicFlash`: 0 to 1, the lights and the relic slits flash violet (relic guard or counter).
-   * `hurt`: 0 to 1, the white flash on the suit when hit. `sheen`: 0 to 1, the pale
-   * close-dodge sheen.
+   * `hurt`: 0 to 1, the white flash over the whole suit when hit. `sheen`: 0 to 1, the pale
+   * close-dodge sheen. `slit`: strength of the violet chest slit and power core (1 = the relic's hue).
+   *
+   * The two flashes are told apart by colour and by shape: a hurt fills the whole suit
+   * white; a relic flash leaves the plates dark and lights only the edge (setRim), the
+   * lights and the slits, in violet.
    */
-  setLights(level: number, relicFlash: number, hurt: number, sheen?: number): void;
-  /** The faint rim light round the replica's edge (the link's depth), in place of the capsule's rim shell. */
+  setLights(level: number, relicFlash: number, hurt: number, sheen?: number, slit?: number): void;
+  /** The rim light round the replica's edge (see suitRimColor), in place of the capsule's rim shell. */
   setRim(color: THREE.Color, strength: number): void;
   /** Turns each piston half to face its partner. Call after the pose changes, every frame. */
   updatePistons(): void;
@@ -32,21 +36,26 @@ export interface ReplicaView {
 
 // ---- suit light strength ------------------------------------------------------
 
-/** Suit light strength at a shallow link (tier 0): dim, but there. */
-const LIGHT_FLOOR = 0.3;
-/** How much brighter the lights get per unit of depthGlow.body (0 to 0.1 in fx.json). */
-const LIGHT_GAIN = 8;
-
 /**
  * How bright the suit lights are (1 = the player's hue at full strength).
- * `glowBody`: the eased fx.json depthGlow.body value for the link's depth (0 at
- * tier 0, 0.1 at tier 3). `breathe`: the slow breathing of the deep light (1 =
- * none); it shows more the deeper the link, and not at all at tier 0.
+ * `level`: the eased fx.json suit.lights value for the link's depth (dim at tier 0,
+ * bright at tier 3). `breathe`: the slow breathing of the deep light (1 = none); it
+ * shows more the deeper the link, and not at all at tier 0.
  */
-export function lightLevel(tier: 0 | 1 | 2 | 3, glowBody: number, breathe: number): number {
-  const level = LIGHT_FLOOR + LIGHT_GAIN * Math.max(0, glowBody);
+export function lightLevel(tier: 0 | 1 | 2 | 3, level: number, breathe: number): number {
   const weight = tier / 3;
-  return level * (1 - (1 - breathe) * weight);
+  return (level > 0 ? level : 0) * (1 - (1 - breathe) * weight);
+}
+
+/**
+ * The colour of the suit's rim light. At rest it is the player's hue, like the suit
+ * lights: violet is the relic's alone. A relic guard or counter (`relicFlash`, 0 to 1)
+ * turns it the relic's violet while the flash lasts; a close dodge (`shimmer`, 0 to 1)
+ * washes it pale. Writes to `out` and returns it.
+ */
+export function suitRimColor(out: THREE.Color, hue: THREE.Color, relicHue: THREE.Color, dodgeHue: THREE.Color, relicFlash: number, shimmer: number): THREE.Color {
+  const clamp = (v: number) => (v > 0 ? Math.min(1, v) : 0);
+  return out.copy(hue).lerp(relicHue, clamp(relicFlash)).lerp(dodgeHue, clamp(shimmer));
 }
 
 // ---- pistons ------------------------------------------------------------------
@@ -142,12 +151,8 @@ const isUnder = (o: THREE.Object3D | null, name: string): boolean => {
   return false;
 };
 
-/** The model's rim light: a tighter falloff and a lower strength than the capsule's rim shell. */
-const RIM_POWER = 5;
-const RIM_SCALE = 0.6;
-
-/** Adds the toon rim light (fresnel, view space) to a toon material, driven by shared uniforms. */
-function withRim(m: THREE.MeshToonMaterial, rim: { uRimColor: { value: THREE.Color }; uRimStrength: { value: number } }): void {
+/** Adds the toon rim light (fresnel, view space) to a toon material, driven by shared uniforms. `power`: fx.json suit.rim.power. */
+function withRim(m: THREE.MeshToonMaterial, rim: { uRimColor: { value: THREE.Color }; uRimStrength: { value: number } }, power: number): void {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uRimColor = rim.uRimColor;
     shader.uniforms.uRimStrength = rim.uRimStrength;
@@ -157,12 +162,12 @@ function withRim(m: THREE.MeshToonMaterial, rim: { uRimColor: { value: THREE.Col
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         // orthographic camera: the view direction is +z in view space
-        // a thin edge only: the model has many side-on faces, so a soft rim would tint the whole suit
-        float rimK = pow( 1.0 - clamp( abs( normal.z ), 0.0, 1.0 ), ${RIM_POWER.toFixed(1)} ) * uRimStrength * ${RIM_SCALE.toFixed(2)};
-        totalEmissiveRadiance += uRimColor * rimK * rimK;`,
+        // an edge only: the model has many side-on faces, so a soft rim would tint the whole suit
+        float rimK = pow( 1.0 - clamp( abs( normal.z ), 0.0, 1.0 ), ${power.toFixed(2)} ) * uRimStrength;
+        totalEmissiveRadiance += uRimColor * rimK;`,
       );
   };
-  m.customProgramCacheKey = () => 'replica-toon-rim';
+  m.customProgramCacheKey = () => `replica-toon-rim-${power.toFixed(2)}`;
 }
 
 export function createReplicaView(asset: ReplicaAsset, kit: MaterialKit, fx: FxContent): ReplicaView {
@@ -178,8 +183,8 @@ export function createReplicaView(asset: ReplicaAsset, kit: MaterialKit, fx: FxC
     owned.push(m);
     return m;
   };
-  const rim = { uRimColor: { value: new THREE.Color(PALETTE.violet) }, uRimStrength: { value: 0 } };
   const hue = new THREE.Color(fx.player.hue);
+  const rim = { uRimColor: { value: hue.clone() }, uRimStrength: { value: 0 } };
   const relicHue = new THREE.Color(fx.relic.hue);
   const dodgeHue = new THREE.Color(fx.closeDodge.hue);
   // the suit lights (light_*) and the relic slits (relic_*): unlit, colour set every frame
@@ -236,7 +241,7 @@ export function createReplicaView(asset: ReplicaAsset, kit: MaterialKit, fx: FxC
       if (!t) {
         t = own(new THREE.MeshToonMaterial({ color: src.color, map: src.map, gradientMap: kit.gradientMap, side: src.side, emissive: '#000000' }));
         t.name = name;
-        withRim(t, rim);
+        withRim(t, rim, fx.suit.rim.power);
         toonFor.set(src, t);
         toons.push(t);
       }
@@ -286,13 +291,13 @@ export function createReplicaView(asset: ReplicaAsset, kit: MaterialKit, fx: FxC
   return {
     root,
     skinned,
-    setLights(level, relicFlash, hurt, sheen = 0) {
+    setLights(level, relicFlash, hurt, sheen = 0, slit = 1) {
       const f = THREE.MathUtils.clamp(relicFlash, 0, 1);
       // the link's lights in the player's colour; a relic guard or counter washes them violet
       lightColor.copy(hue).multiplyScalar(level);
       flashColor.copy(relicHue).multiplyScalar(Math.max(level, 1));
       lights.color.copy(lightColor).lerp(flashColor, f);
-      relic.color.copy(relicHue).lerp(white, 0.45 * f);
+      relic.color.copy(relicHue).multiplyScalar(Math.max(0, slit)).lerp(white, 0.45 * f);
       // the suit: a pale sheen after a close dodge, white when hurt
       flashColor.setRGB(0, 0, 0).lerp(dodgeHue, THREE.MathUtils.clamp(sheen, 0, 1));
       flashColor.r += 0.85 * hurt;
