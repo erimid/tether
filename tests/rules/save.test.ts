@@ -37,8 +37,8 @@ const throwing: SaveStore = {
 };
 
 const sample = (): SaveData => ({
-  saveVersion: 2,
-  settings: { penalty: 'fuzz', volume: 0.35, shake: false, reduceFlashing: true },
+  saveVersion: 3,
+  settings: { volume: 0.35, shake: false, reduceFlashing: true },
   best: { clears: 3, fastestClear: 187.5 },
 });
 
@@ -82,7 +82,7 @@ describe('save codes', () => {
   });
 
   it('import rejects a code from a newer save version', () => {
-    const future = exportCode({ ...sample(), saveVersion: (SAVE_VERSION + 1) as 2 });
+    const future = exportCode({ ...sample(), saveVersion: (SAVE_VERSION + 1) as 3 });
     const r = importCode(future);
     expect('error' in r && r.error).toMatch(/newer/i);
   });
@@ -91,7 +91,9 @@ describe('save codes', () => {
 describe('migrate', () => {
   it('migrate fills defaults for missing fields', () => {
     const def = defaultSave();
-    expect(def.saveVersion).toBe(2);
+    expect(def.saveVersion).toBe(3);
+    expect(SAVE_VERSION).toBe(3);
+    expect('penalty' in def.settings).toBe(false);
     expect(def.settings.reduceFlashing).toBe(false);
     expect(migrate(undefined)).toEqual(def);
     expect(migrate(null)).toEqual(def);
@@ -115,8 +117,8 @@ describe('migrate', () => {
   it('a version 1 save (before "reduce flashing") loads with everything kept and the new setting off', () => {
     const v1 = { saveVersion: 1, settings: { penalty: 'lockSpecials', volume: 0.25, shake: false }, best: { clears: 4, fastestClear: 201.5 } };
     expect(migrate(v1)).toEqual({
-      saveVersion: 2,
-      settings: { penalty: 'lockSpecials', volume: 0.25, shake: false, reduceFlashing: false },
+      saveVersion: 3,
+      settings: { volume: 0.25, shake: false, reduceFlashing: false },
       best: { clears: 4, fastestClear: 201.5 },
     });
     // a version 1 save in storage, and a version 1 save code, both still load
@@ -124,10 +126,35 @@ describe('migrate', () => {
     const code = exportCode(v1 as unknown as SaveData);
     const loaded = importCode(code);
     expect('error' in loaded).toBe(false);
-    expect((loaded as SaveData).settings).toEqual({ penalty: 'lockSpecials', volume: 0.25, shake: false, reduceFlashing: false });
+    expect((loaded as SaveData).settings).toEqual({ volume: 0.25, shake: false, reduceFlashing: false });
     // the setting itself is kept once set, and a wrong type falls back to off
     expect(migrate({ saveVersion: 2, settings: { reduceFlashing: true } }).settings.reduceFlashing).toBe(true);
     expect(migrate({ saveVersion: 2, settings: { reduceFlashing: 'yes' } }).settings.reduceFlashing).toBe(false);
+  });
+
+  it('v2 save with penalty migrates to v3 without it and keeps volume, shake, reduceFlashing, best', () => {
+    const v2 = { saveVersion: 2, settings: { penalty: 'fuzz', volume: 0.35, shake: false, reduceFlashing: true }, best: { clears: 7, fastestClear: 333.25 } };
+    const want: SaveData = { saveVersion: 3, settings: { volume: 0.35, shake: false, reduceFlashing: true }, best: { clears: 7, fastestClear: 333.25 } };
+    expect(migrate(v2)).toEqual(want);
+    expect('penalty' in migrate(v2).settings).toBe(false);
+    // from storage, and written back as v3 with no penalty field
+    const store = memoryStore({ [SAVE_KEY]: JSON.stringify(v2) });
+    const loaded = loadSave(store);
+    expect(loaded).toEqual(want);
+    writeSave(loaded, store);
+    const stored = JSON.parse(store.data[SAVE_KEY]);
+    expect(stored.saveVersion).toBe(3);
+    expect(stored.settings).not.toHaveProperty('penalty');
+  });
+
+  it('v2 save code imports as v3', () => {
+    const v2 = { saveVersion: 2, settings: { penalty: 'drift', volume: 0.6, shake: true, reduceFlashing: true }, best: { clears: 2, fastestClear: 480 } };
+    const r = importCode(exportCode(v2 as unknown as SaveData));
+    expect(r).toEqual({ saveVersion: 3, settings: { volume: 0.6, shake: true, reduceFlashing: true }, best: { clears: 2, fastestClear: 480 } });
+    // and it is stored as v3
+    const store = memoryStore();
+    importAndStore(exportCode(v2 as unknown as SaveData), store);
+    expect(JSON.parse(store.data[SAVE_KEY])).toEqual(r);
   });
 
   it('migrate reads the legacy tether.settings object (before saves existed)', () => {

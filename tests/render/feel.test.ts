@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feelFromEvents, flickerDip, linkLowness, rayLength, Shake, VisualClock } from '../../src/render/feel';
+import { feelFromEvents, flickerDip, rayLength, Shake, VisualClock } from '../../src/render/feel';
 import { loadContent } from '../../src/content/index';
 import { createState, step } from '../../src/rules/step';
 import { LEGACY_SETTINGS_KEY, loadSave, SAVE_KEY, writeSave, defaultSave } from '../../src/save/save';
@@ -175,12 +175,6 @@ describe('telegraph and edge helpers', () => {
   });
   it('rayLength stops at a pillar in the way', () => {
     expect(rayLength({ x: 1, z: 4 }, { x: 1, z: 0 }, arena)).toBeCloseTo(3.2);
-  });
-  it('linkLowness is 0 unless low, and grows as the link empties', () => {
-    expect(linkLowness({ value: 10, low: false }, 35)).toBe(0);
-    expect(linkLowness({ value: 35, low: true }, 35)).toBe(0);
-    expect(linkLowness({ value: 17.5, low: true }, 35)).toBeCloseTo(0.5);
-    expect(linkLowness({ value: 0, low: true }, 35)).toBe(1);
   });
   it('flickerDip stays within 0..1', () => {
     for (let t = 0; t < 30; t += 0.013) {

@@ -85,7 +85,10 @@ test('title, HUD, comms line and pause menu work with no console errors', async 
   await page.getByText('Click to start').click();
   await expect(page.locator('.comms__line--live')).toHaveCount(1);
   await expect(page.locator('.comms__line--live')).toContainText('Morning, Captain');
-  await expect(page.locator('.hud__phase')).toHaveAttribute('data-ready', 'true');
+  // a fresh run starts shallow (depth 20): phase step waits for a Deep link
+  await expect(page.locator('.hud__phase')).toHaveAttribute('data-ready', 'false');
+  await expect(page.locator('.hud__phase-state')).toHaveText('LINK TOO SHALLOW');
+  await expect(page.locator('.meter--link .meter__num')).toHaveText('20');
   // click the line away: it must not count as an attack and the line goes
   await page.locator('.comms__line--live').click();
   await expect(page.locator('.comms__line--live')).not.toContainText('Morning, Captain');
@@ -266,10 +269,14 @@ test('importing a bad save code shows an error and keeps the save', async ({ pag
   await page.goto('/');
   await page.getByText('Click to start').click();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /Low-link penalty/ }).click();
-  await expect(page.getByRole('button', { name: 'Low-link penalty: Lock specials' })).toBeVisible();
+  // no low-link penalty setting any more (link rework): change screen shake to have a save to keep
+  await expect(page.getByRole('button', { name: /penalty/i })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Screen shake: On' }).click();
+  await expect(page.getByRole('button', { name: 'Screen shake: Off' })).toBeVisible();
   const before = await page.evaluate(() => localStorage.getItem('tether.save'));
-  expect(JSON.parse(before!).settings.penalty).toBe('lockSpecials');
+  expect(JSON.parse(before!).settings.shake).toBe(false);
+  expect(JSON.parse(before!).saveVersion).toBe(3);
+  expect(JSON.parse(before!).settings).not.toHaveProperty('penalty');
   await page.getByRole('button', { name: 'Export / import save' }).click();
   const code = await page.getByRole('textbox', { name: 'Your save code' }).inputValue();
   expect(code.length).toBeGreaterThan(20);

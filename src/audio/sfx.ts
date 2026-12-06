@@ -19,28 +19,22 @@ export interface Sfx {
   setPaused(paused: boolean): void;
   /** Master volume 0-1 (the slider value). */
   setVolume(v: number): void;
-  /** Fades out both warning loops (restart, victory, defeat). */
+  /** Fades out the warning loop (restart, victory, defeat). */
   stopLoops(): void;
   /** True once the context exists (tests). */
   readonly unlocked: boolean;
 }
 
 export interface LoopState {
-  drone: boolean;
+  /** the ship pull-away alarm */
   alarm: boolean;
 }
 
 /** Which warning loops should be running after these events (pure; order matters). */
 export function nextLoopState(prev: LoopState, events: readonly GameEvent[]): LoopState {
-  let { drone, alarm } = prev;
+  let { alarm } = prev;
   for (const e of events) {
     switch (e.type) {
-      case 'linkLow':
-        drone = true;
-        break;
-      case 'linkRestored':
-        drone = false;
-        break;
       case 'pullAwayStart':
         alarm = true;
         break;
@@ -49,13 +43,13 @@ export function nextLoopState(prev: LoopState, events: readonly GameEvent[]): Lo
         break;
       case 'victory':
       case 'defeat':
-        drone = alarm = false;
+        alarm = false;
         break;
       default:
         break;
     }
   }
-  return { drone, alarm };
+  return { alarm };
 }
 
 interface Loop {
@@ -70,7 +64,6 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
   let volume = initialVolume;
   let paused = false;
   let voices = 0;
-  let drone: Loop | null = null;
   let alarm: Loop | null = null;
   const m = cfg.master;
 
@@ -171,35 +164,6 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
     for (const l of layers) layer(l, opts.sting ? 1 : jitter, opts.span);
   }
 
-  function startDrone(): Loop | null {
-    if (!ctx || !bus) return null;
-    const c = ctx;
-    const d = cfg.drone;
-    const out = c.createGain();
-    out.gain.setValueAtTime(0, c.currentTime);
-    out.gain.linearRampToValueAtTime(d.gain, c.currentTime + d.fadeIn);
-    const lp = c.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = d.cutoff;
-    lp.connect(out).connect(bus);
-    // two slightly detuned saws beat against each other; a slow tremolo breathes
-    const oscs = [0, d.detune].map((det) => {
-      const o = c.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.value = d.freq + det;
-      o.connect(lp);
-      o.start();
-      return o;
-    });
-    const wob = c.createOscillator();
-    wob.frequency.value = d.wobbleHz;
-    const depth = c.createGain();
-    depth.gain.value = d.gain * d.wobbleDepth * 0.5;
-    wob.connect(depth).connect(out.gain);
-    wob.start();
-    return fadeOutLoop(c, out, [...oscs, wob], d.fadeOut, () => [lp, depth]);
-  }
-
   function startAlarm(): Loop | null {
     if (!ctx || !bus) return null;
     const c = ctx;
@@ -254,9 +218,8 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
   }
 
   const stopLoops = (): void => {
-    drone?.stop();
     alarm?.stop();
-    drone = alarm = null;
+    alarm = null;
   };
 
   return {
@@ -294,12 +257,7 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
       if (!ctx) return;
       // Loop state is kept in sync even while paused (the context is suspended, so
       // a loop started or stopped here takes effect audibly on resume).
-      const want = nextLoopState({ drone: drone !== null, alarm: alarm !== null }, events);
-      if (want.drone && !drone) drone = startDrone();
-      else if (!want.drone && drone) {
-        drone.stop();
-        drone = null;
-      }
+      const want = nextLoopState({ alarm: alarm !== null }, events);
       if (want.alarm && !alarm) alarm = startAlarm();
       else if (!want.alarm && alarm) {
         alarm.stop();

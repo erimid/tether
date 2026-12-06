@@ -87,6 +87,5 @@
       { "wave": "square", "freq": 140, "freqEnd": 560, "dur": 0.4, "gain": 0.05, "attack": 0.32, "stretch": true, "filter": { "type": "lowpass", "freq": 1200, "q": 1 } }
     ]
   },
-  "drone": { "freq": 55, "detune": 1.5, "wobbleHz": 4, "wobbleDepth": 0.5, "cutoff": 420, "gain": 0.16, "fadeIn": 0.4, "fadeOut": 0.3 },
   "alarm": { "freq": 440, "freqHigh": 560, "pulseHz": 2.5, "cutoff": 1800, "gain": 0.07, "fadeIn": 0.15, "fadeOut": 0.25 }
 }

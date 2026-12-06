@@ -2,7 +2,6 @@ import { VERSION, COMMIT } from './version';
 import { mountVersionBadge } from './ui/versionBadge';
 import { loadContent } from './content/index';
 import { createState, step } from './rules/step';
-import { controlModifiers } from './rules/link';
 import { applyShowcase, type Showcase } from './debug/showcase';
 import type { GameEvent } from './rules/types';
 import { startLoop } from './loop';
@@ -25,8 +24,6 @@ mountVersionBadge(app, VERSION, COMMIT);
 
 const content = loadContent();
 const state = createState(content);
-// the low-link penalty mode is a player setting, kept in the save
-state.settings.penalty = getSettings().penalty;
 const view = createRenderer(app, { content });
 
 // `?showcase` URL mode, for screenshots only: honoured by the dev server and
@@ -102,7 +99,6 @@ const applyCalm = (): void => {
 };
 applyCalm();
 onSaveChange((d) => {
-  state.settings.penalty = d.settings.penalty;
   sfx.setVolume(d.settings.volume);
   applyCalm();
 });
@@ -192,7 +188,7 @@ startLoop(
   (dt) => {
     if (frozen || menus.blocking) return;
     // input.frame() is called exactly once per sim step, so each press is used once
-    const frame = input.frame(controlModifiers(state, content));
+    const frame = input.frame();
     const events = step(state, frame, dt, content);
     pending.push(...events);
     if (state.encounter.status !== 'victory' && state.encounter.status !== 'defeat') run.time += 1 / 60;
@@ -250,8 +246,7 @@ startLoop(
  */
 function watchEvents(events: GameEvent[]): void {
   // first jammer on the floor: its lines, then the phase step hint right behind them
-  // (encounter 3 brings the first jammer). Low link alone does not trigger them:
-  // it can come from the player's own phase steps or a pull-away, with no drum about.
+  // (encounter 3 brings the first jammer).
   const jammerSeen = state.enemies.some((e) => e.kind === 'jammer' && e.state !== 'dead');
   const cleared = events.some((e) => e.type === 'victory');
   for (const e of events) {
@@ -263,7 +258,7 @@ function watchEvents(events: GameEvent[]): void {
         say('firstTelegraph');
         break;
       case 'phaseDenied':
-        // the line is about running short of link; a wall in the way gets only the "no" cue
+        // the line is about the link not being deep enough; a wall in the way gets only the "no" cue
         if (!e.blocked) say('firstPhaseDenied');
         break;
       case 'pullAwayStart':

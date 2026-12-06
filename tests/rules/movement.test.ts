@@ -124,24 +124,26 @@ describe('health', () => {
     const s = createState(content);
     expect(s.player.hp).toBe(100);
     expect(s.player.maxHp).toBe(100);
-    expect(hurtPlayer(s, 30)).toEqual([{ type: 'playerHurt', damage: 30 }]);
+    expect(hurtPlayer(s, 30, content)).toEqual([{ type: 'playerHurt', damage: 30 }]);
     expect(s.player.hp).toBe(70);
+    expect(s.link.depth).toBeCloseTo(20 - 0.6 * 30); // damage pulls the link out
   });
 
   it('never drops below zero', () => {
     const s = createState(content);
-    hurtPlayer(s, 500);
+    hurtPlayer(s, 500, content);
     expect(s.player.hp).toBe(0);
   });
 
   it('ignores damage while invulnerable or in god mode', () => {
     const s = createState(content);
     s.player.invuln = 0.1;
-    expect(hurtPlayer(s, 10)).toEqual([]);
+    expect(hurtPlayer(s, 10, content)).toEqual([]);
     s.player.invuln = 0;
     s.settings.godMode = true;
-    expect(hurtPlayer(s, 10)).toEqual([]);
+    expect(hurtPlayer(s, 10, content)).toEqual([]);
     expect(s.player.hp).toBe(100);
+    expect(s.link.depth).toBe(20); // no damage taken, no depth lost
   });
 });
 
@@ -159,8 +161,8 @@ describe('state and step', () => {
     ]);
     expect(s.enemies).toEqual([]);
     expect(s.projectiles).toEqual([]);
-    expect(s.link.value).toBe(s.link.max);
-    expect(s.settings).toEqual({ penalty: 'drift', godMode: false });
+    expect(s.link).toEqual({ depth: 20, tier: 0, pullAway: 0 });
+    expect(s.settings).toEqual({ godMode: false });
     expect(s.encounter).toEqual({ index: 0, status: 'intro', t: 0 });
   });
 
@@ -201,6 +203,6 @@ describe('dash end', () => {
     movePlayer(s, input({ x: 1, z: 0 }, { dash: true }), DT, content);
     while (s.player.dash.active > 0) movePlayer(s, input(), DT, content);
     expect(s.player.invuln).toBe(0);
-    expect(hurtPlayer(s, 5)).toEqual([{ type: 'playerHurt', damage: 5 }]);
+    expect(hurtPlayer(s, 5, content)).toEqual([{ type: 'playerHurt', damage: 5 }]);
   });
 });

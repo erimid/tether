@@ -1,10 +1,9 @@
-// In-view HUD: HP bar, link meter (marker at the low-link threshold, "LINK UNSTABLE"
-// when low), the wave counter with one pip per enemy group, short notices under it
+// In-view HUD: HP bar, link depth meter (marker where phase step unlocks, a
+// flash on each tier change), the wave counter with one pip per enemy group, short notices under it
 // (reinforcements arriving, wave cleared and the health given back) and the phase
 // step indicator with its charge bar. It sits exactly over the 16:9 game view and
 // never takes the mouse. Reads state only.
 import type { Content, GameState } from '../rules/types';
-import { controlModifiers } from '../rules/link';
 
 export interface Hud {
   el: HTMLElement;
@@ -38,7 +37,6 @@ export function createHud(): Hud {
   const el = document.createElement('div');
   el.className = 'hud';
   el.innerHTML = `
-    <div class="hud__snap" aria-hidden="true"></div>
     <div class="hud__meters">
       <div class="meter meter--hp" role="meter" aria-label="Health">
         <span class="meter__label">HP</span>
@@ -51,7 +49,6 @@ export function createHud(): Hud {
         <span class="meter__bar"><i class="meter__fill"></i><u class="meter__mark"></u></span>
         <span class="meter__num"></span>
       </div>
-      <div class="hud__warn" hidden><i class="hud__warn-dot"></i>LINK UNSTABLE</div>
     </div>
     <div class="hud__top">
       <div class="hud__wave">
@@ -71,8 +68,6 @@ export function createHud(): Hud {
   const linkNum = q('.meter--link .meter__num');
   const linkMeter = q('.meter--link');
   const mark = q('.meter__mark');
-  const warn = q('.hud__warn');
-  const snap = q('.hud__snap');
   const waveN = q('.hud__wave-n');
   const wave = q('.hud__wave');
   const groups = q('.hud__groups');
@@ -114,25 +109,21 @@ export function createHud(): Hud {
         if (primed && shownHp >= 0 && hp < shownHp) replay(hpMeter, 'meter--hit');
         shownHp = hp;
       });
-      const link = Math.max(0, Math.round(s.link.value));
-      set('link', `${link}/${s.link.max}`, () => {
-        linkFill.style.width = `${(100 * link) / s.link.max}%`;
-        linkNum.textContent = `${link}`;
-        linkMeter.setAttribute('aria-valuenow', `${link}`);
+      const max = c.link.max;
+      const depth = Math.max(0, Math.round(s.link.depth));
+      set('link', `${depth}/${max}`, () => {
+        linkFill.style.width = `${(100 * depth) / max}%`;
+        linkNum.textContent = `${depth}`;
+        linkMeter.setAttribute('aria-valuenow', `${depth}`);
       });
-      set('mark', `${c.link.low.threshold}/${s.link.max}`, () => {
-        mark.style.left = `${(100 * c.link.low.threshold) / s.link.max}%`;
+      // phase step unlocks at this depth
+      const unlockAt = c.link.phaseMinTier > 0 ? c.link.tiers[c.link.phaseMinTier - 1] : 0;
+      set('mark', `${unlockAt}/${max}`, () => {
+        mark.style.left = `${(100 * unlockAt) / max}%`;
       });
-      set('low', `${s.link.low}`, () => {
-        warn.hidden = !s.link.low;
-        linkMeter.classList.toggle('meter--low', s.link.low);
-        el.dataset.low = String(s.link.low);
-        if (primed) {
-          // the switch is one sharp beat: the edge of the view snaps, the meter flips colour
-          snap.dataset.kind = s.link.low ? 'low' : 'ok';
-          replay(snap, 'hud__snap--go');
-          replay(linkMeter, 'meter--snap');
-        }
+      set('tier', `${s.link.tier}`, () => {
+        linkMeter.dataset.tier = String(s.link.tier);
+        if (primed) replay(linkMeter, 'meter--snap'); // one sharp beat on a tier change
       });
       const total = c.encounters.list.length;
       set('wave', `${s.encounter.index}/${total}`, () => {
@@ -160,20 +151,19 @@ export function createHud(): Hud {
       seenWave = s.encounter.index;
       seenSent = g.sent;
 
-      // ready = link covers the cost, specials not locked, off cooldown (read, never changed)
-      const locked = controlModifiers(s, c).specialsLocked;
-      const cost = c.weapons.phaseStep.cost;
+      // ready = the link is deep enough and phase step is off cooldown (read, never changed)
+      const deep = s.link.tier >= c.link.phaseMinTier;
       const cooling = s.player.phase.cooldown > 0;
-      const ready = !locked && !cooling && s.link.value >= cost;
-      const why = ready ? 'READY' : locked ? 'LINK LOW' : s.link.value < cost ? `NEEDS ${cost}` : 'RECHARGING';
+      const ready = deep && !cooling;
+      const why = ready ? 'READY' : !deep ? 'LINK TOO SHALLOW' : 'RECHARGING';
       set('phase', why, () => {
         phase.dataset.ready = String(ready);
         phaseState.textContent = why;
         if (ready && primed) replay(phase, 'hud__phase--pop');
       });
-      // charge bar: how close the next phase step is (link toward the cost, then the cooldown)
+      // charge bar: how close the next phase step is (depth toward the unlock, then the cooldown)
       const cd = c.weapons.phaseStep.cooldown;
-      const charge = ready ? 1 : Math.min(cost > 0 ? s.link.value / cost : 1, cd > 0 ? 1 - s.player.phase.cooldown / cd : 1);
+      const charge = ready ? 1 : !deep ? (unlockAt > 0 ? s.link.depth / unlockAt : 1) : cd > 0 ? 1 - s.player.phase.cooldown / cd : 1;
       set('charge', `${Math.round(Math.min(1, Math.max(0, charge)) * 50)}`, () => {
         phaseCharge.style.width = `${Math.round(Math.min(1, Math.max(0, charge)) * 50) * 2}%`;
       });

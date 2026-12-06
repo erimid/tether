@@ -18,11 +18,9 @@
 // the current isometric camera that gives up = world (-1, -1)/√2 and
 // right = world (1, -1)/√2.
 //
-// Low link (controlModifiers): `inputLag` delays the whole frame (buffered per
-// step), and `drift` is added to `move` (then clamped to length 1).
+// The input is never delayed, nudged or locked: a shallow link is "only human",
+// not a penalty (link rework, M1.5).
 import type { InputFrame, Vec2 } from '../rules/types';
-import type { ControlModifiers } from '../rules/link';
-import { STEP } from '../loop';
 
 /**
  * Projects a screen point onto the floor. `screen` is in client px with
@@ -34,8 +32,6 @@ export type ToWorld = (screen: Vec2) => Vec2 | null;
 export interface InputOptions {
   /** Aim used before the mouse has moved (or when it can't be projected): normally a point ahead of the player. */
   fallbackAim?: () => Vec2;
-  /** Seconds per sim step; frame() is called once per step. Default: the loop's STEP (1/60). */
-  stepSeconds?: number;
   /** Where keyboard, mouse-up, mouse-move and blur are listened for. Default: window. */
   win?: EventTarget;
   /** Where visibilitychange is listened for, and whose `hidden` is read. Default: document. */
@@ -44,13 +40,13 @@ export interface InputOptions {
 
 export interface Input {
   /** Builds the InputFrame for the next sim step. Call exactly once per step. */
-  frame(mods: ControlModifiers): InputFrame;
+  frame(): InputFrame;
   /** Drops presses made while the sim was not running (pause, title) so they don't fire on resume. Held keys stay held. */
   discardPresses(): void;
   dispose(): void;
 }
 
-/** One step's raw input, before lag and drift. */
+/** One step's raw input, sampled from the devices. */
 interface Raw {
   move: Vec2;
   aim: Vec2 | null;
@@ -81,9 +77,6 @@ const NO_DEFAULT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'Arrow
 /** Fallback screen axes on the floor, for the isometric camera, when toWorld can't measure them. */
 const ISO_UP: Vec2 = { x: -Math.SQRT1_2, z: -Math.SQRT1_2 };
 const ISO_RIGHT: Vec2 = { x: Math.SQRT1_2, z: -Math.SQRT1_2 };
-const IDLE: Raw = { move: { x: 0, z: 0 }, aim: null, attackHeld: false, attackClick: false, dash: false, phase: false };
-/** How many steps of history to keep (well over any lag we use). */
-const MAX_BUFFER = 120;
 
 function unit(v: Vec2): Vec2 | null {
   const l = Math.hypot(v.x, v.z);
@@ -113,7 +106,6 @@ function isUiControl(t: EventTarget | null): boolean {
 export function createInput(el: HTMLElement, toWorld: ToWorld, opts: InputOptions = {}): Input {
   const win: EventTarget = opts.win ?? window;
   const doc: EventTarget & { hidden?: boolean } = opts.doc ?? document;
-  const stepSeconds = opts.stepSeconds ?? STEP;
 
   // live device state
   const held = new Set<string>(); // movement key codes held down
@@ -123,20 +115,12 @@ export function createInput(el: HTMLElement, toWorld: ToWorld, opts: InputOption
   let phasePressed = false;
   let mouse: { x: number; y: number } | null = null; // last client position
 
-  // lag buffer: raw frames of past steps, newest last; `stepIndex` counts steps
-  let buffer: Raw[] = [];
-  let stepIndex = 0;
-  let lastDelivered = -1; // step index of the raw frame last delivered
-
   const clearAll = (): void => {
     held.clear();
     attackHeld = false;
     attackClicked = false;
     dashPressed = false;
     phasePressed = false;
-    // drop the history too, so a lagged held key doesn't keep walking after a blur
-    buffer = [];
-    lastDelivered = stepIndex - 1;
   };
 
   const onKeyDown = (ev: Event): void => {
@@ -234,37 +218,9 @@ export function createInput(el: HTMLElement, toWorld: ToWorld, opts: InputOption
   const fallback = (): Vec2 => opts.fallbackAim?.() ?? { x: 0, z: 0 };
 
   return {
-    frame(mods) {
-      buffer.push(sample());
-      if (buffer.length > MAX_BUFFER) buffer.shift();
-      const now = stepIndex++;
-      const oldest = now - buffer.length + 1;
-
-      const lagSteps = Math.min(MAX_BUFFER - 1, Math.max(0, Math.round(mods.inputLag / stepSeconds)));
-      const target = now - lagSteps;
-      // no history that far back yet (start, or just after a blur): stand still
-      const raw = target >= oldest ? buffer[target - oldest] : IDLE;
-
-      // One-shot presses (dash, phase, attack clicks) from every step not yet delivered,
-      // up to the target, are delivered now: when the lag shrinks, steps are
-      // skipped but their presses are not lost; when it grows, the target falls
-      // behind what was already delivered and nothing is repeated.
-      let dash = false;
-      let phase = false;
-      let attack = raw.attackHeld;
-      for (let i = Math.max(lastDelivered + 1, oldest); i <= target; i++) {
-        const r = buffer[i - oldest];
-        dash ||= r.dash;
-        phase ||= r.phase;
-        attack ||= r.attackClick;
-      }
-      lastDelivered = Math.max(lastDelivered, target);
-
-      let move = { x: raw.move.x + mods.drift.x, z: raw.move.z + mods.drift.z };
-      const l = Math.hypot(move.x, move.z);
-      if (l > 1) move = { x: move.x / l, z: move.z / l };
-
-      return { move, aim: raw.aim ?? fallback(), attack, dash, phase };
+    frame() {
+      const raw = sample();
+      return { move: raw.move, aim: raw.aim ?? fallback(), attack: raw.attackHeld || raw.attackClick, dash: raw.dash, phase: raw.phase };
     },
     discardPresses() {
       attackClicked = false;

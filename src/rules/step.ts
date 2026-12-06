@@ -2,7 +2,7 @@
 // returns the events that happened, for render, UI and audio to react to.
 import type { Content, GameEvent, GameState, InputFrame } from './types';
 import { movePlayer } from './movement';
-import { updateLink } from './link';
+import { depthFromEvents, updateLink } from './link';
 import { updateWeapons } from './weapons';
 import { updateEnemies, updateProjectiles } from './enemies';
 import { updateEncounters } from './encounters';
@@ -24,6 +24,9 @@ const MODULES: RuleModule[] = [
 ];
 
 /**
+ * After the modules, the step's hits and kills take the link deeper
+ * (depthFromEvents); its tier events come last.
+ *
  * Once the run is over (encounter status 'victory' or 'defeat') the fight is
  * frozen: only `time` advances (for render animations), no rule module runs and
  * no events come out, until restart(s, c).
@@ -33,5 +36,6 @@ export function step(s: GameState, input: InputFrame, dt: number, content: Conte
   if (s.encounter.status === 'victory' || s.encounter.status === 'defeat') return [];
   const events: GameEvent[] = [];
   for (const m of MODULES) events.push(...m(s, input, dt, content));
+  events.push(...depthFromEvents(s, events, content));
   return events;
 }

@@ -103,8 +103,8 @@ export function updateEncounters(s: GameState, dt: number, c: Content): GameEven
 
 /**
  * Starts the run again: player (full HP, spawn point, all timers cleared), link
- * (full, no pull-away), enemies, projectiles, arena and encounter (index 0,
- * 'intro') are reset from content. Kept: `settings` (penalty mode, god mode),
+ * (depth at the baseline, tier 0, no pull-away), enemies, projectiles, arena and
+ * encounter (index 0, 'intro') are reset from content. Kept: `settings` (god mode),
  * `time` (so render clocks don't jump back) and `nextId` (ids are never reused).
  */
 export function restart(s: GameState, c: Content): void {

@@ -165,17 +165,7 @@
   background: linear-gradient(180deg, #9ffbe0, var(--teal) 55%, #2cb894);
   box-shadow: 0 0 8px #5ef2c255;
 }
-.meter--link.meter--low .meter__fill {
-  background: linear-gradient(180deg, #ffc48a, #ff9a3d 55%, #c9631c);
-  box-shadow: 0 0 8px #ff9a3d66;
-}
-.meter--link.meter--low .meter__num {
-  color: #ffb38a;
-}
-.meter--link.meter--low .meter__bar {
-  border-color: #ff9a3daa;
-}
-/* the moment the link drops low or comes back: one sharp flash on the bar */
+/* the moment the link changes tier: one sharp flash on the bar */
 .meter--snap .meter__bar {
   animation: meter-snap 0.32s ease-out;
 }
@@ -194,73 +184,6 @@
   opacity: 0.85;
   text-decoration: none;
 }
-.hud__warn {
-  grid-column: 1;
-  display: flex;
-  align-items: center;
-  gap: calc(7px * var(--ui));
-  font-size: calc(12px * var(--ui));
-  font-weight: 700;
-  color: #ffc9a8;
-  letter-spacing: 0.14em;
-  padding: calc(3px * var(--ui)) calc(9px * var(--ui));
-  border: 1px solid #ff9a3dcc;
-  background: #3a1a0acc;
-  border-radius: 2px;
-  justify-self: start;
-  animation: warn-in 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.3);
-}
-.hud__warn[hidden] {
-  display: none;
-}
-.hud__warn-dot {
-  width: calc(7px * var(--ui));
-  height: calc(7px * var(--ui));
-  border-radius: 50%;
-  background: #ff9a3d;
-  box-shadow: 0 0 6px #ff9a3d;
-  animation: hud-blink 0.9s ease-in-out infinite;
-}
-@keyframes warn-in {
-  from {
-    opacity: 0;
-    transform: translateX(calc(-12px * var(--ui)));
-  }
-}
-/* low link: a thin steady frame round the view while it lasts, and one sharp
-   pulse at the edge on the switch (orange going low, teal coming back) */
-.hud__snap {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  box-shadow: inset 0 0 0 2px #ff9a3d, inset 0 0 calc(70px * var(--ui)) #ff9a3d99;
-}
-.hud__snap[data-kind='ok'] {
-  box-shadow: inset 0 0 0 2px var(--teal), inset 0 0 calc(50px * var(--ui)) #5ef2c266;
-}
-.hud__snap--go {
-  animation: hud-snap 0.5s ease-out;
-}
-@keyframes hud-snap {
-  0% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-.hud::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  box-shadow: inset 0 0 0 1px #ff9a3d, inset 0 0 calc(22px * var(--ui)) #ff9a3d40;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.hud[data-low='true']::after {
-  opacity: 0.8;
-}
-
 .hud__top {
   position: absolute;
   top: var(--hud-m);
@@ -434,10 +357,8 @@
 }
 /* "Reduce flashing" (pause menu): nothing in the HUD blinks or flashes; states
    still change colour and shape, so nothing is lost */
-#app[data-calm='true'] .hud__warn-dot,
 #app[data-calm='true'] .meter--hp.meter--danger .meter__fill,
 #app[data-calm='true'] .meter--snap .meter__bar,
-#app[data-calm='true'] .hud__snap--go,
 #app[data-calm='true'] .hud__phase--pop,
 #app[data-calm='true'] .btn--pulse {
   animation: none;
@@ -661,12 +582,9 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   .comms__line--live,
-  .hud__warn,
-  .hud__warn-dot,
   .meter--hp.meter--danger .meter__fill,
   .meter--hit .meter__num,
   .meter--snap .meter__bar,
-  .hud__snap--go,
   .hud__phase--pop,
   .hud__wave--tick .hud__wave-n,
   .menu--title::before,

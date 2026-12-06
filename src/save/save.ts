@@ -9,21 +9,18 @@
 // Save format history (bump SAVE_VERSION and extend migrate() on any change):
 // - version 0: no save yet; only `tether.settings` = { shake, volume } (Tasks 8-10).
 // - version 1: { saveVersion: 1, settings: { penalty, volume, shake }, best } (Task 11).
-// - version 2: adds settings.reduceFlashing (off by default). SaveData below.
-import type { PenaltyMode } from '../rules/types';
+// - version 2: adds settings.reduceFlashing (off by default).
+// - version 3: drops settings.penalty (the low-link penalty modes are gone with
+//   the link rework). SaveData below.
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SAVE_KEY = 'tether.save';
 /** Where settings lived before saves existed. Read once as the defaults when there is no save yet. */
 export const LEGACY_SETTINGS_KEY = 'tether.settings';
 
-export const PENALTY_MODES: readonly PenaltyMode[] = ['drift', 'lockSpecials', 'fuzz'];
-
 export interface SaveData {
-  saveVersion: 2;
+  saveVersion: 3;
   settings: {
-    /** what a low link does to the player (see rules/link.ts controlModifiers) */
-    penalty: PenaltyMode;
     /** master volume, 0 (mute) to 1 */
     volume: number;
     /** screen shake on hits */
@@ -43,8 +40,8 @@ export type SaveStore = Pick<Storage, 'getItem' | 'setItem'>;
 
 export function defaultSave(): SaveData {
   return {
-    saveVersion: 2,
-    settings: { penalty: 'drift', volume: 0.7, shake: true, reduceFlashing: false },
+    saveVersion: 3,
+    settings: { volume: 0.7, shake: true, reduceFlashing: false },
     best: { clears: 0, fastestClear: null },
   };
 }
@@ -60,10 +57,13 @@ function browserStore(): SaveStore | null {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** Settings fields from any object (a `settings` block of any version, or the legacy settings object); missing or bad values keep the default. */
+/**
+ * Settings fields from any object (a `settings` block of any version, or the
+ * legacy settings object); missing or bad values keep the default. Fields we
+ * don't read (version 1-2 `penalty`) are dropped.
+ */
 function readSettings(raw: unknown, out: SaveData['settings']): void {
   if (!isObj(raw)) return;
-  if (typeof raw.penalty === 'string' && (PENALTY_MODES as readonly string[]).includes(raw.penalty)) out.penalty = raw.penalty as PenaltyMode;
   if (finite(raw.volume)) out.volume = Math.min(1, Math.max(0, raw.volume));
   if (typeof raw.shake === 'boolean') out.shake = raw.shake;
   // new in version 2: older saves don't have it and keep the default (off)
@@ -84,7 +84,8 @@ export function migrate(raw: unknown): SaveData {
     return d;
   }
   // version 1 -> 2: `settings.reduceFlashing` is new and starts off; everything else carries over.
-  // version 2 (and anything newer we don't know yet: keep what we understand)
+  // version 2 -> 3: `settings.penalty` is dropped (readSettings ignores it); everything else carries over.
+  // version 3 (and anything newer we don't know yet: keep what we understand)
   readSettings(raw.settings, d.settings);
   if (isObj(raw.best)) {
     const b = raw.best;
