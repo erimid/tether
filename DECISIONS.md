@@ -344,3 +344,50 @@ Code, left for the final review: the same small distance helper exists in two ru
 ### Link rework playtest (Eric, 2026-12-06)
 - "Seems ok so far." Eric asked for a slightly slower between-wave drain: `settleTowardBaselinePerSec` 32 → 20 (about 40 depth lost in a 2 s break instead of 64). Sim (300 runs): competent bot now at Resonant ~39% of fight time (was 23%), reaching it in 4.2 of 5 waves; novice still mostly tier 0-1 (5% at Resonant).
 - Going over the old ~20% Resonant target is accepted: Eric plans more link powers that unlock and can be used at high link later.
+
+## Replica look: feel, performance and UI polish (replica plan, Task 7, 2026-12-06)
+
+The replica now has its model, suit and animations (spec: `docs/superpowers/specs/2026-12-06-replica-look-design.md`). This section covers the tuning pass that followed. Nobody played it by hand for this pass: the game was driven by scripts in a headless browser, frame by frame, and the model was measured in the same code the game runs. Before and after screenshots are in `screenshots/replica-polish/` (`before-*.png`, `after-*.png`).
+
+### What changed, and why
+
+- **A hit and the blade now land in the same moment.** The rules land a hit the instant you click, and the picture then freezes for a blink (0.06 s, or 0.11 s for the finisher) while the enemy flashes white. The replica used to freeze too, with the cutter still wound back, and only cut through after the freeze, when the flash was already fading. Now the swing keeps moving during the freeze until the blade reaches the enemy, and waits there. Measured: the blade crosses the aim line 0.045 s after the click for hits 1 and 2, inside the 0.06 s freeze. The finisher's blade comes level at 0.115 s, as its 0.11 s freeze ends (sooner at higher tiers, where swings are faster). A swing that hits nothing is unchanged. Input is never delayed: the animation only ever follows the rules.
+- **The combo reads 1, 2, finisher.** Measured in the game: hit 1 sweeps the blade from his right to his left (about 120 degrees), hit 2 comes back the other way (about 200 degrees), and the finisher spins and comes down from overhead. No clip was re-timed. `hitTime` and `swingLead` in `replica.json` are unchanged (0.08, 0.08, 0.12 and 0.04).
+- **The feet don't slide, and `runSpeed` stays 6.** An earlier rough check suggested the run clips' feet only covered about 4 units a second. Measured properly, in the game's own code: while a foot is on the ground it travels 5.7 to 6.4 units a second in all four run directions, against a body speed of 6. The earlier figure assumed the foot was down for half of each step. It's a sprint, so it's down for about a third. The clips speed up with the tiers in step with the walking speed, so this holds at every tier.
+- **The replica reads against the dark floor.** The dark plates were close to the floor's brown, and the suit lights are only a pixel or two wide at the shipped camera size. The suit now has a proper edge light in the player's pale blue. It picks out every plate, and it gets stronger with each tier, so the tiers show on the suit itself. The numbers are in `fx.json` under `suit`: light strength, edge-light strength and relic-slit strength, one value per tier.
+- **Violet on the suit is the relic's alone.** The edge light used to be violet. It's now the player's pale blue, like the suit lights. Violet shows only on the chest slit, the power core, and in the flash when the relic guards or counters. The chest slit and power core use the HUD link meter's violet and brighten with the tier, as the meter does.
+- **The relic's flash and the hurt flash can't be mixed up.** Being hurt fills the whole suit white. A relic guard or counter leaves the plates dark and lights the suit's edges, lights and slits violet. Before, the relic's flash on the suit was close to invisible at game size.
+- **Winning no longer replays the "waking up" move.** That clip starts slumped, so after the last kill it looked like a collapse. Now the last swing plays out and he stands ready. He also no longer keeps running on the spot behind the victory screen if the last kill came mid-run.
+- **A swing started during a phase step is no longer wiped.** The landing move used to take over the whole body and cancel the swing. Now the legs land and the arms keep cutting.
+- **The model build checks its own numbers.** The swing hit times and the run speed in `replica.json` were copied by hand from the build's printout. The build now saves them (`tools/replica/measured.json`), and both the build and the automatic checks fail if `replica.json` is more than one frame, or 5% of run speed, off. `replica.json` is also refused if `swingLead` isn't shorter than every hit time.
+- **Death pose:** he lay with the power core sunk about 5 cm into the deck. He now lies 6 cm higher, which leaves the core about 2 cm in and his heels about 5 cm up. Both are under two pixels at game size.
+- **Debug panel:** the clip picker already fitted. The "Encounter" and "Replica clip" pickers now line up and their rows can't wrap. The clip list is no longer rebuilt every frame.
+
+### Performance
+
+- New automatic check: encounter 4's opening group plus five extra rushers (twelve enemies) at 1280×720, measuring the time between frames for 3 seconds.
+- **The 50 fps target can't be tested on the check machines.** They have no graphics card, so the browser draws on the processor, and there the old capsule alone takes about 200 to 215 ms a frame. So the check compares instead, as ruled before this task: the replica's median frame must be within 1.3 times the capsule's, measured in the same run. Each is measured twice, and a third time if it looks like a failure.
+- **Measured here:** replica 233 to 250 ms, capsule 200 to 233 ms. Over longer 8-second runs the averages were 249 ms and 216 ms, a ratio of about 1.15.
+- Turning off the replica's shadows, its outlines or its see-through silhouette each made no difference that could be told from noise, and neither did dropping the outlines on the small machinery. So the model's roughly 150 draw calls were left alone.
+- **Real frame rate on a real graphics card is not measured by anything automatic.** The debug panel's frame-time readout shows it. Worth a look in the playtest on an ordinary laptop.
+
+### Rulings on smaller findings from the task reviews
+
+- **Kept:** the white hurt flash covers every part of the suit, including the machinery. It's the one flash that should swallow the whole figure.
+- **Kept:** a hurt flinch never plays over a swing, dash or phase step. It would look like the move was cancelled. The white flash still shows.
+- **Kept:** the faint violet pool on the floor under the replica and the violet see-through silhouette behind pillars. They're around the suit, not on it, and they predate the model.
+- **Left as it is:** the ready stance is written down in three places (the idle clip, the build's preview pose, and the game's fallback pose for a model with no clips), and the model's game height (1.45) in two. The build's new drift check doesn't cover these. Unifying them means the game reading a pose file, which is more than this pass should change.
+- **Left as it is:** the attack speed the animation uses is one frame behind when a tier changes on the very frame of a swing. The difference is at most 12% of one swing's speed for one swing.
+- **Debug only:** playing `death` from the debug panel holds the last frame but doesn't count as dead, so the next move plays normally. That's what a clip preview wants.
+- **Not fixed, model:** a few stray plate slivers at the shoulders and collar, plates that are a little soft and lumpy up close, a shallow dent on the helmet crown, and the plates' shading normals. None show at game size. They'd matter if the camera moved much closer or the model were used in a cutscene.
+- **Not fixed, floor contact:** in the dash the back foot dips about 1 cm under the deck, and the phase-step landing about 2 cm for a few frames.
+
+### Known issues
+
+- **Nothing here has been felt by hand.** Timings were measured and frames were looked at, but whether the hit freeze with the blade on the enemy feels right needs the playtest. If it feels sticky, `fx.json` `hitStop` is the dial. If swings feel late or early, `replica.json` `swingLead`.
+- **The suit lights and the HUD link meter are different colours on purpose,** and that's a call for Eric. The plan asked for the suit lights to match the HUD's link colours. The meter is violet, and the rule for this model is that violet on the suit belongs to the relic. So the lights stay pale blue and the violet parts of the suit (chest slit, power core) match the meter instead. If Eric would rather the meter went pale blue, or the lights violet, it's a colour change in one file either way.
+- **The edge light makes the dark plates read more as steel than as near-black.** It's the price of being readable on the dark floor. `fx.json` `suit.rim.strength` turns it down.
+- **The frame-time check is a comparison, not a frame rate,** and it's noisy: single readings vary by about 8%. The limit (1.3) leaves room over the measured 1.15, but a very busy check machine could still trip it.
+- **The smoke check "title, HUD, comms line and pause menu" fails often on a slow machine,** and did before this task (5 of 6 runs on the starting commit here, with nothing else running). With no graphics card the replica dies in wave 1 before the check has finished clicking, and the end screen then covers the comms line. It has been passing on the check machines, which are faster. It needs a fix of its own: start that check in god mode, or click sooner.
+- **The dash and phase-step picture strips freeze the rules at the start of the move,** so they show the pose, not the travel.
+- **Camera size is still open.** Everything was tuned at the shipped size and checked at 15% closer (`after-fight-tier3-closer.png`): nothing breaks there.
