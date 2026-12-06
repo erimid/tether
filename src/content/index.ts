@@ -202,7 +202,70 @@ export interface FxContent {
   aura: { opacity: number; insideBoost: number; pulseHz: number };
   /** ship pulling away: edge pulse rate and strength, and how deep the cabin lights dip (0-1) */
   pullAway: { pulseHz: number; edgeOpacity: number; flickerDepth: number };
+  /**
+   * How the replica shows link depth. Each list has one value per tier (0-3):
+   * `rim` edge-light strength, `floor` the pool of light under it (opacity) and
+   * `floorSize` its size (x), `body` violet glow in the body itself (0-1), `bleed`
+   * the seams of light crawling up it (0-1; this is the Tier 3 look). Changes ease in at
+   * `easePerSec`; the Tier 3 light breathes at `breatheHz` by `breatheDepth` (0-1).
+   */
+  depthGlow: {
+    rim: TierValues;
+    floor: TierValues;
+    floorSize: TierValues;
+    body: TierValues;
+    bleed: TierValues;
+    easePerSec: number;
+    breatheHz: number;
+    breatheDepth: number;
+    veinSpeed: number;
+  };
+  /**
+   * The beat on a tier change: rings on the deck round the replica (as many as the
+   * new tier, `stagger` seconds apart, out to `radius` for tiers 1-3) and a `kick`
+   * of extra rim light lasting `kickLife`. Tier-down: one dimmer ring closing in.
+   * `denyLife`: the small "no" ring when phase step is refused. `calmScale`:
+   * brightness with "reduce flashing" on (0-1).
+   */
+  tierPulse: {
+    upLife: number;
+    downLife: number;
+    denyLife: number;
+    radius: [number, number, number];
+    stagger: number;
+    upOpacity: number;
+    downOpacity: number;
+    kick: number;
+    kickLife: number;
+    calmScale: number;
+  };
+  /**
+   * Close dodge: the view holds for `hold` seconds (visual only, like a hit-stop),
+   * then `echoes` pale after-images of the last `echoSpan` seconds hang behind the
+   * replica for `life`; `sheen` is the pale glow on the replica, `edgeOpacity` the
+   * pale breath round the screen edge. `hue` is not the relic's colour on purpose.
+   */
+  closeDodge: { hue: string; hold: number; life: number; echoes: number; echoSpan: number; echoOpacity: number; sheen: number; edgeOpacity: number };
+  /**
+   * Everything the relic does is drawn in `hue` and nothing else uses these shapes.
+   * `glyph`: the marker above the replica (`life` seconds, the last `fade` fading).
+   * `guard`: the shield shard, `distance` from the replica toward the attacker,
+   * spanning `arcDeg` round it; `coverOpacity` is how strongly it shows through
+   * whatever stands in front. `counter`: the lash, reaching its target after
+   * `extend` (a fraction of `life`). `spark`: the diamond burst where the lash lands.
+   * `shake` values are trauma (0-1). `calmScale`: brightness with "reduce flashing" on.
+   */
+  relic: {
+    hue: string;
+    glyph: { life: number; fade: number; size: number; height: number };
+    guard: { life: number; distance: number; arcDeg: number; height: number; coverOpacity: number; shake: number };
+    counter: { life: number; extend: number; width: number; height: number; shake: number };
+    spark: { life: number; size: number; killSize: number };
+    calmScale: number;
+  };
 }
+/** One value per link tier, 0 to 3. */
+export type TierValues = [number, number, number, number];
 
 /** When a crew line may be spoken. The UI (src/ui/comms.ts) decides when each trigger fires. */
 export const COMMS_TRIGGERS = [
@@ -243,7 +306,24 @@ export interface AudioLayer {
   stretch: boolean;
   filter?: { type: FilterTypeName; freq?: number; freqEnd?: number; q: number };
 }
-export const SOUND_NAMES = ['hit', 'kill', 'dash', 'phase', 'phaseDenied', 'hurt', 'shot', 'cleared', 'victory', 'defeat'] as const;
+export const SOUND_NAMES = [
+  'hit',
+  'kill',
+  'dash',
+  'phase',
+  'phaseDenied',
+  'hurt',
+  'shot',
+  'cleared',
+  'victory',
+  'defeat',
+  'closeDodge',
+  'relicGuard',
+  'relicCounter',
+  'relicKill',
+] as const;
+/** The relic's own sounds: played only when the relic acts, never for anything the player or an enemy does. */
+export const RELIC_SOUNDS = ['relicGuard', 'relicCounter', 'relicKill'] as const satisfies readonly (typeof SOUND_NAMES)[number][];
 export type SoundName = (typeof SOUND_NAMES)[number];
 /** Synthesized sound set (Task 10), read only by src/audio. Gains are 0-1 of full scale before the master limiter. */
 export interface AudioContent {
@@ -263,6 +343,10 @@ export interface AudioContent {
   /** the three combo swings, pitch rising 1 -> 3 */
   swing: AudioLayer[][];
   sounds: Record<SoundName, AudioLayer[]>;
+  /** the tone on reaching tier 1, 2, 3: one pitch per tier, rising */
+  tierUp: AudioLayer[][];
+  /** the gentler falling tone on dropping to tier 0, 1, 2 */
+  tierDown: AudioLayer[][];
   windup: Record<EnemyKindName, AudioLayer[]>;
   /** pull-away alarm loop */
   alarm: { freq: number; freqHigh: number; pulseHz: number; cutoff: number; gain: number; fadeIn: number; fadeOut: number };
@@ -626,6 +710,18 @@ function validateFx(raw: unknown): FxContent {
   if (!Number.isInteger(ghosts) || ghosts > 12) {
     throw new ContentError(file, `field "phaseTrail.ghosts" must be a whole number from 1 to 12 (got ${ghosts})`);
   }
+  const list = (p: string, n: number, each: (q: string) => number): number[] => {
+    const got = r.arr(p);
+    if (got.length !== n) throw new ContentError(file, `field "${p}" must list exactly ${n} values (got ${got.length})`);
+    return got.map((_, i) => each(`${p}.${i}`));
+  };
+  const perTier = (p: string, each: (q: string) => number) => list(p, 4, each) as TierValues;
+  const echoes = r.num('closeDodge.echoes', { min: 1 });
+  if (!Number.isInteger(echoes) || echoes > 8) {
+    throw new ContentError(file, `field "closeDodge.echoes" must be a whole number from 1 to 8 (got ${echoes})`);
+  }
+  const arcDeg = r.num('relic.guard.arcDeg', { min: 20 });
+  if (arcDeg > 180) throw new ContentError(file, `field "relic.guard.arcDeg" must be at most 180 (got ${arcDeg})`);
   return {
     enemyHues,
     hitStop: { hit: size('hitStop.hit'), heavy: size('hitStop.heavy') },
@@ -673,6 +769,60 @@ function validateFx(raw: unknown): FxContent {
       edgeOpacity: unit('pullAway.edgeOpacity'),
       flickerDepth: unit('pullAway.flickerDepth'),
     },
+    depthGlow: {
+      rim: perTier('depthGlow.rim', size),
+      floor: perTier('depthGlow.floor', unit),
+      floorSize: perTier('depthGlow.floorSize', time),
+      body: perTier('depthGlow.body', unit),
+      bleed: perTier('depthGlow.bleed', unit),
+      easePerSec: time('depthGlow.easePerSec'),
+      breatheHz: size('depthGlow.breatheHz'),
+      breatheDepth: unit('depthGlow.breatheDepth'),
+      veinSpeed: size('depthGlow.veinSpeed'),
+    },
+    tierPulse: {
+      upLife: time('tierPulse.upLife'),
+      downLife: time('tierPulse.downLife'),
+      denyLife: time('tierPulse.denyLife'),
+      radius: list('tierPulse.radius', 3, time) as [number, number, number],
+      stagger: size('tierPulse.stagger'),
+      upOpacity: unit('tierPulse.upOpacity'),
+      downOpacity: unit('tierPulse.downOpacity'),
+      kick: size('tierPulse.kick'),
+      kickLife: time('tierPulse.kickLife'),
+      calmScale: unit('tierPulse.calmScale'),
+    },
+    closeDodge: {
+      hue: hue('closeDodge.hue'),
+      hold: size('closeDodge.hold'),
+      life: time('closeDodge.life'),
+      echoes,
+      echoSpan: time('closeDodge.echoSpan'),
+      echoOpacity: unit('closeDodge.echoOpacity'),
+      sheen: unit('closeDodge.sheen'),
+      edgeOpacity: unit('closeDodge.edgeOpacity'),
+    },
+    relic: {
+      hue: hue('relic.hue'),
+      glyph: { life: time('relic.glyph.life'), fade: size('relic.glyph.fade'), size: time('relic.glyph.size'), height: size('relic.glyph.height') },
+      guard: {
+        life: time('relic.guard.life'),
+        distance: time('relic.guard.distance'),
+        arcDeg,
+        height: time('relic.guard.height'),
+        coverOpacity: unit('relic.guard.coverOpacity'),
+        shake: unit('relic.guard.shake'),
+      },
+      counter: {
+        life: time('relic.counter.life'),
+        extend: unit('relic.counter.extend'),
+        width: time('relic.counter.width'),
+        height: size('relic.counter.height'),
+        shake: unit('relic.counter.shake'),
+      },
+      spark: { life: time('relic.spark.life'), size: time('relic.spark.size'), killSize: time('relic.spark.killSize') },
+      calmScale: unit('relic.calmScale'),
+    },
   };
 }
 
@@ -718,6 +868,11 @@ function validateAudio(raw: unknown): AudioContent {
   };
   const swingSteps = r.arr('swing');
   if (swingSteps.length !== 3) throw new ContentError(file, `field "swing" must list exactly 3 combo steps (got ${swingSteps.length})`);
+  const tierTones = (p: string): AudioLayer[][] => {
+    const steps = r.arr(p);
+    if (steps.length !== 3) throw new ContentError(file, `field "${p}" must list exactly 3 tiers (got ${steps.length})`);
+    return steps.map((_, i) => layers(`${p}.${i}`));
+  };
   const sounds = {} as Record<SoundName, AudioLayer[]>;
   for (const n of SOUND_NAMES) sounds[n] = layers(`sounds.${n}`);
   const windup = {} as Record<EnemyKindName, AudioLayer[]>;
@@ -748,6 +903,8 @@ function validateAudio(raw: unknown): AudioContent {
     },
     swing: swingSteps.map((_, i) => layers(`swing.${i}`)),
     sounds,
+    tierUp: tierTones('tierUp'),
+    tierDown: tierTones('tierDown'),
     windup,
     alarm: loop('alarm', ['freq', 'freqHigh', 'pulseHz', 'cutoff', 'gain', 'fadeIn', 'fadeOut']) as AudioContent['alarm'],
   };

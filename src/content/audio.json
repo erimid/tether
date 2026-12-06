@@ -68,8 +68,59 @@
       { "wave": "sawtooth", "freq": 330, "freqEnd": 300, "dur": 0.5, "gain": 0.14, "attack": 0.02, "filter": { "type": "lowpass", "freq": 1200, "q": 0.7 } },
       { "wave": "sawtooth", "freq": 262, "freqEnd": 230, "dur": 0.55, "gain": 0.14, "attack": 0.02, "delay": 0.3, "filter": { "type": "lowpass", "freq": 1000, "q": 0.7 } },
       { "wave": "sawtooth", "freq": 196, "freqEnd": 120, "dur": 1.2, "gain": 0.16, "attack": 0.02, "delay": 0.6, "filter": { "type": "lowpass", "freq": 800, "q": 0.7 } }
+    ],
+    "closeDodge": [
+      { "wave": "noise", "freq": 6200, "freqEnd": 1400, "dur": 0.2, "gain": 0.26, "attack": 0.012, "filter": { "type": "bandpass", "q": 3.2 } },
+      { "wave": "noise", "freq": 9000, "freqEnd": 5000, "dur": 0.09, "gain": 0.1, "attack": 0.004, "filter": { "type": "highpass", "q": 0.7 } },
+      { "wave": "sine", "freq": 2600, "freqEnd": 1750, "dur": 0.12, "gain": 0.07, "attack": 0.004, "delay": 0.015 }
+    ],
+    "relicGuard": [
+      { "wave": "sine", "freq": 58, "freqEnd": 49, "dur": 1.1, "gain": 0.5, "attack": 0.006 },
+      { "wave": "sine", "freq": 61.5, "freqEnd": 52, "dur": 1.1, "gain": 0.36, "attack": 0.006 },
+      { "wave": "sine", "freq": 163, "freqEnd": 160, "dur": 0.9, "gain": 0.2, "attack": 0.004 },
+      { "wave": "sine", "freq": 166.5, "freqEnd": 163, "dur": 0.9, "gain": 0.16, "attack": 0.004 },
+      { "wave": "sine", "freq": 437, "freqEnd": 433, "dur": 0.6, "gain": 0.1, "attack": 0.003 },
+      { "wave": "sine", "freq": 1171, "freqEnd": 1163, "dur": 0.32, "gain": 0.05, "attack": 0.002 }
+    ],
+    "relicCounter": [
+      { "wave": "sine", "freq": 1310, "freqEnd": 327, "dur": 0.16, "gain": 0.2, "attack": 0.003 },
+      { "wave": "sine", "freq": 1336, "freqEnd": 334, "dur": 0.16, "gain": 0.15, "attack": 0.003 },
+      { "wave": "sine", "freq": 874, "freqEnd": 866, "dur": 0.5, "gain": 0.1, "attack": 0.003, "delay": 0.05 },
+      { "wave": "sine", "freq": 884, "freqEnd": 874, "dur": 0.5, "gain": 0.08, "attack": 0.003, "delay": 0.05 },
+      { "wave": "sine", "freq": 82, "freqEnd": 61, "dur": 0.4, "gain": 0.36, "attack": 0.004, "delay": 0.05 }
+    ],
+    "relicKill": [
+      { "wave": "sine", "freq": 116, "freqEnd": 49, "dur": 0.6, "gain": 0.34, "attack": 0.005, "delay": 0.06 },
+      { "wave": "sine", "freq": 119.5, "freqEnd": 51, "dur": 0.6, "gain": 0.24, "attack": 0.005, "delay": 0.06 },
+      { "wave": "sine", "freq": 655, "freqEnd": 437, "dur": 0.4, "gain": 0.08, "attack": 0.004, "delay": 0.06 }
     ]
   },
+  "tierUp": [
+    [
+      { "wave": "triangle", "freq": 330, "freqEnd": 440, "dur": 0.3, "gain": 0.17, "attack": 0.008 },
+      { "wave": "sine", "freq": 880, "dur": 0.34, "gain": 0.06, "attack": 0.01, "delay": 0.05 }
+    ],
+    [
+      { "wave": "triangle", "freq": 415, "freqEnd": 554, "dur": 0.32, "gain": 0.17, "attack": 0.008 },
+      { "wave": "sine", "freq": 1108, "dur": 0.38, "gain": 0.07, "attack": 0.01, "delay": 0.05 }
+    ],
+    [
+      { "wave": "triangle", "freq": 494, "freqEnd": 659, "dur": 0.36, "gain": 0.18, "attack": 0.008 },
+      { "wave": "sine", "freq": 1318, "dur": 0.5, "gain": 0.08, "attack": 0.01, "delay": 0.05 },
+      { "wave": "sine", "freq": 1976, "dur": 0.42, "gain": 0.04, "attack": 0.01, "delay": 0.11 }
+    ]
+  ],
+  "tierDown": [
+    [
+      { "wave": "sine", "freq": 440, "freqEnd": 311, "dur": 0.42, "gain": 0.1, "attack": 0.03, "filter": { "type": "lowpass", "freq": 1400, "q": 0.7 } }
+    ],
+    [
+      { "wave": "sine", "freq": 554, "freqEnd": 392, "dur": 0.42, "gain": 0.1, "attack": 0.03, "filter": { "type": "lowpass", "freq": 1600, "q": 0.7 } }
+    ],
+    [
+      { "wave": "sine", "freq": 659, "freqEnd": 466, "dur": 0.42, "gain": 0.1, "attack": 0.03, "filter": { "type": "lowpass", "freq": 1800, "q": 0.7 } }
+    ]
+  ],
   "windup": {
     "rusher": [
       { "wave": "sawtooth", "freq": 140, "freqEnd": 420, "dur": 0.4, "gain": 0.1, "attack": 0.3, "stretch": true, "filter": { "type": "lowpass", "freq": 1400, "q": 1 } }
