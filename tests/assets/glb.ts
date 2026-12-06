@@ -1,0 +1,53 @@
+// A tiny reader for the JSON chunk of a binary glTF (.glb) file, so tests can check a model
+// without loading three.js or decoding any geometry.
+import { readFileSync } from 'node:fs';
+
+export interface GltfNode {
+  name?: string;
+  children?: number[];
+  mesh?: number;
+  skin?: number;
+  translation?: [number, number, number];
+  rotation?: [number, number, number, number];
+  scale?: [number, number, number];
+}
+export interface GltfPrimitive {
+  attributes: Record<string, number>;
+  indices?: number;
+  material?: number;
+  mode?: number;
+}
+export interface GltfJson {
+  nodes?: GltfNode[];
+  meshes?: { name?: string; primitives: GltfPrimitive[] }[];
+  materials?: { name?: string }[];
+  accessors?: { count: number; min?: number[]; max?: number[] }[];
+  skins?: { joints: number[] }[];
+  images?: { mimeType?: string; uri?: string }[];
+  extensionsUsed?: string[];
+  extensionsRequired?: string[];
+}
+
+const GLB_MAGIC = 0x46546c67; // "glTF"
+const JSON_CHUNK = 0x4e4f534a; // "JSON"
+
+export function readGlbJson(path: string): GltfJson {
+  const buf = readFileSync(path);
+  if (buf.length < 20 || buf.readUInt32LE(0) !== GLB_MAGIC) throw new Error(`${path} is not a GLB file`);
+  const length = buf.readUInt32LE(12);
+  if (buf.readUInt32LE(16) !== JSON_CHUNK) throw new Error(`${path}: first chunk is not JSON`);
+  return JSON.parse(buf.subarray(20, 20 + length).toString('utf8')) as GltfJson;
+}
+
+/** Triangles across every mesh primitive (triangle lists only, which is what Blender exports). */
+export function triangleCount(json: GltfJson): number {
+  let n = 0;
+  for (const mesh of json.meshes ?? []) {
+    for (const p of mesh.primitives) {
+      if (p.mode !== undefined && p.mode !== 4) continue;
+      const acc = p.indices !== undefined ? p.indices : p.attributes.POSITION;
+      n += Math.floor((json.accessors?.[acc]?.count ?? 0) / 3);
+    }
+  }
+  return n;
+}
