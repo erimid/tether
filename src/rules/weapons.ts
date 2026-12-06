@@ -1,6 +1,7 @@
 // Player weapons: the arc cutter melee combo and the phase step.
 import type { Content, GameEvent, GameState, InputFrame, Vec2 } from './types';
 import { slideDir, sweepCircle } from './movement';
+import { tierMods } from './link';
 
 /** Timer leftovers below this count as zero. */
 const EPS = 1e-9;
@@ -66,6 +67,9 @@ const hittable = (s: GameState) => s.enemies.filter((e) => e.state !== 'dead' &&
  * `range` measured to the enemy's edge. Hit 3 knocks survivors `finisherKnockback`
  * (times the kind's `knockbackTaken` from enemies.json) away from the player,
  * stopped by walls and pillars.
+ * The link tier speeds the combo up and strengthens the finisher: `betweenHits`
+ * and `recovery` are divided by the tier's `attackSpeed`, and hit 3's damage is
+ * multiplied by its `finisherDamage` (link.json tierMods; content never changes).
  *
  * Phase step: when pressed and off cooldown, it is denied (`phaseDenied`) while
  * the link's tier is below link.json `phaseMinTier`. Otherwise it
@@ -75,7 +79,8 @@ const hittable = (s: GameState) => s.enemies.filter((e) => e.state !== 'dead' &&
  * If it would still travel less than `minTravel`, it is denied too
  * (`phaseDenied` with `blocked`), costing nothing and starting no cooldown.
  * It never spends depth. Every live enemy whose edge is within `pathRadius` of the travelled path is
- * damaged once. Then `invuln` seconds of invulnerability and a `cooldown`. A press
+ * damaged once; kills it makes are marked `phase` on `enemyDied` (they give the
+ * link `gain.phaseKill` instead of `gain.kill`). Then `invuln` seconds of invulnerability and a `cooldown`. A press
  * during the cooldown does nothing at all (no event): the cooldown is short and the
  * "no" cue is kept for the cases the player can fix (link not deep enough, blocked).
  * A running dash is cancelled by a phase step, so the step lands where it says.
@@ -113,14 +118,15 @@ function swing(s: GameState, input: InputFrame, c: Content): GameEvent[] {
   const cb = p.combo;
   const next = (cb.step + 1) as 1 | 2 | 3;
   cb.step = next;
-  cb.cooldown = next === 3 ? cfg.recovery : cfg.betweenHits;
+  const mods = tierMods(s, c);
+  cb.cooldown = (next === 3 ? cfg.recovery : cfg.betweenHits) / mods.attackSpeed;
   cb.window = cfg.chainWindow;
   cb.queued = false;
 
   const events: GameEvent[] = [{ type: 'swing', step: next }];
   const dir = aimDir(s, input.aim);
   const cosHalf = Math.cos(((cfg.arcDeg / 2) * Math.PI) / 180);
-  const damage = cfg.damage[next - 1];
+  const damage = cfg.damage[next - 1] * (next === 3 ? mods.finisherDamage : 1);
 
   for (const e of hittable(s)) {
     const to = { x: e.pos.x - p.pos.x, z: e.pos.z - p.pos.z };
@@ -160,7 +166,10 @@ function phaseStep(s: GameState, input: InputFrame, c: Content): GameEvent[] {
   const events: GameEvent[] = [{ type: 'phase', from, to: { ...to } }];
   for (const e of hittable(s)) {
     if (segmentDistance(e.pos, from, to) - e.radius <= cfg.pathRadius + EPS) {
-      events.push(...damageEnemy(s, e.id, cfg.damage, e.pos));
+      for (const ev of damageEnemy(s, e.id, cfg.damage, e.pos)) {
+        if (ev.type === 'enemyDied') ev.phase = true;
+        events.push(ev);
+      }
     }
   }
   return events;

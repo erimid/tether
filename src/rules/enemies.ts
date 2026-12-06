@@ -22,6 +22,115 @@ function unit(v: Vec2): Vec2 | null {
 
 const active = (e: Enemy) => e.state !== 'spawning' && e.state !== 'dead';
 
+/** Distance from `q` to the segment a-b. */
+function segmentDistance(q: Vec2, a: Vec2, b: Vec2): number {
+  const abx = b.x - a.x;
+  const abz = b.z - a.z;
+  const len2 = abx * abx + abz * abz;
+  const u = len2 > 0 ? Math.min(1, Math.max(0, ((q.x - a.x) * abx + (q.z - a.z) * abz) / len2)) : 0;
+  return Math.hypot(q.x - (a.x + abx * u), q.z - (a.z + abz * u));
+}
+
+/** True when a circle of `radius` moving from `a` to `b` touches no pillar. */
+function clearOfPillars(s: GameState, a: Vec2, b: Vec2, radius: number): boolean {
+  return s.arena.pillars.every((pl) => segmentDistance(pl.pos, a, b) > pl.r + radius);
+}
+
+/** An attack aimed at the player: `remaining` seconds until it lands, `hits` whether the player is in its way right now. */
+export interface Threat {
+  id: number;
+  remaining: number;
+  hits: boolean;
+}
+
+/**
+ * Every attack aimed at the player that is winding up or under way, with the
+ * seconds until it lands and whether it would hit the player where they stand.
+ * - A lunge winding up: `remaining` is the windup left; it hits if the player is
+ *   in its lane (its full `distance` along the locked aim, stopped by walls and
+ *   pillars). A lunge under way: `remaining` 0, same lane check for what's left.
+ * - A shooter winding up: windup left plus the bolt's flight time; it hits
+ *   unless a pillar is in the way or the bolt would fizzle first (it tracks you).
+ * - A bolt in flight (id = the projectile's id): seconds until it touches the
+ *   player on its course (or until its closest pass, when it won't); it hits if
+ *   it reaches the player before a pillar or the end of its `life`.
+ * Pure: changes nothing.
+ */
+export function threatsTo(s: GameState, c: Content): Threat[] {
+  const p = s.player;
+  const out: Threat[] = [];
+  for (const e of s.enemies) {
+    if (e.state !== 'windup' && e.state !== 'attack') continue;
+    const k = c.enemies.kinds[e.kind];
+    if (k.lunge) {
+      const L = k.lunge;
+      const reach = e.state === 'windup' ? L.distance : (L.distance / L.duration) * e.t;
+      const end = sweepCircle(s, e.pos, e.aimDir, reach, e.radius);
+      const hits = segmentDistance(p.pos, e.pos, end) <= e.radius + p.radius;
+      out.push({ id: e.id, remaining: e.state === 'windup' ? e.t : 0, hits });
+    } else if (k.bolt && e.state === 'windup') {
+      const B = k.bolt;
+      const { d, dir } = toPlayer(s, e);
+      const startOff = e.radius + B.radius;
+      const flight = Math.max(0, d - startOff - p.radius - B.radius) / B.speed;
+      const start = { x: e.pos.x + dir.x * startOff, z: e.pos.z + dir.z * startOff };
+      const hits = flight <= B.life && clearOfPillars(s, start, p.pos, B.radius);
+      out.push({ id: e.id, remaining: e.t + flight, hits });
+    }
+  }
+  for (const pr of s.projectiles) {
+    const rx = p.pos.x - pr.pos.x;
+    const rz = p.pos.z - pr.pos.z;
+    const a = pr.vel.x * pr.vel.x + pr.vel.z * pr.vel.z;
+    const along = rx * pr.vel.x + rz * pr.vel.z; // > 0: heading toward the player
+    const R = p.radius + pr.radius;
+    const cc = rx * rx + rz * rz - R * R;
+    let t = -1; // seconds until it touches the player, -1 = never
+    if (cc <= 0) t = 0;
+    else if (a > 0 && along > 0 && along * along - a * cc >= 0) t = (along - Math.sqrt(along * along - a * cc)) / a;
+    if (t >= 0) {
+      const at = { x: pr.pos.x + pr.vel.x * t, z: pr.pos.z + pr.vel.z * t };
+      const hits = t <= pr.life + EPS && clearOfPillars(s, pr.pos, at, pr.radius);
+      out.push({ id: pr.id, remaining: t, hits });
+    } else {
+      out.push({ id: pr.id, remaining: a > 0 ? Math.max(0, along / a) : 0, hits: false });
+    }
+  }
+  return out;
+}
+
+/**
+ * Close dodges, part 1. Call once per step after the player's dash and phase
+ * step (with `threats` = threatsTo() from before them, and the step's events so
+ * far). First forgets waiting dodges whose attack is gone (enemy dead or no
+ * longer attacking, bolt removed). Then, if a dash or phase step started this
+ * step, every threat that would hit with no more than link.json
+ * `closeDodgeWindow` seconds to go starts waiting for its miss (at most once
+ * per attack). The `closeDodge` itself comes from the attack's end (see
+ * updateEnemies, updateProjectiles).
+ */
+export function startDodges(s: GameState, threats: readonly Threat[], events: readonly GameEvent[], c: Content): void {
+  const p = s.player;
+  p.dodging = p.dodging.filter(
+    (id) =>
+      s.projectiles.some((pr) => pr.id === id) ||
+      s.enemies.some((e) => e.id === id && (e.state === 'windup' || e.state === 'attack')),
+  );
+  if (!events.some((ev) => ev.type === 'dash' || ev.type === 'phase')) return;
+  for (const t of threats) {
+    if (t.hits && t.remaining <= c.link.closeDodgeWindow + EPS && !p.dodging.includes(t.id)) p.dodging.push(t.id);
+  }
+}
+
+/** Close dodges, part 2: attack `id` is over. If a dodge was waiting on it and it missed, that's a `closeDodge`. */
+function endAttack(s: GameState, id: number, hit: boolean): GameEvent[] {
+  const p = s.player;
+  const i = p.dodging.indexOf(id);
+  if (i < 0) return [];
+  p.dodging.splice(i, 1);
+  return hit ? [] : [{ type: 'closeDodge', pos: { ...p.pos } }];
+}
+
 /**
  * Adds a new enemy of `kind` at `pos` with a fresh id from `s.nextId`, in the
  * `spawning` state for `spawnDuration` seconds (no collision, can't act or be
@@ -60,6 +169,8 @@ export function spawnEnemy(s: GameState, kind: EnemyKind, pos: Vec2, c: Content)
  *   (`shot`, id = the shooter's id) at the player's position at that moment, then
  *   keeps moving during a `cooldown`-long `recover`.
  * - Every attack emits `telegraph` (with its windup duration) when its windup starts.
+ * - A lunge that ends without hurting the player pays out a waiting close dodge
+ *   (`closeDodge`, see startDodges); a shooter's waiting dodge moves to its bolt.
  * - Walking enemies steer around a pillar that is in their way (steerAroundPillars)
  *   instead of pressing against it; lunges and bolts are still stopped by pillars,
  *   so a pillar stays good cover.
@@ -168,9 +279,11 @@ function melee(s: GameState, e: Enemy, k: EnemyKindContent, dt: number, c: Conte
       let events: GameEvent[] = [];
       const touching = Math.hypot(p.pos.x - e.pos.x, p.pos.z - e.pos.z) <= e.radius + p.radius;
       if (touching) events = hurtPlayer(s, L.damage, c);
-      if (events.length > 0 || moved < want - 1e-6 || e.t === 0) {
+      const hurt = events.length > 0;
+      if (hurt || moved < want - 1e-6 || e.t === 0) {
         e.state = 'recover';
         e.t = L.recover;
+        events.push(...endAttack(s, e.id, hurt));
       }
       return events;
     }
@@ -212,7 +325,10 @@ function ranged(s: GameState, e: Enemy, k: EnemyKindContent, dt: number): GameEv
     case 'windup':
       e.t = tick(e.t, dt);
       if (e.t === 0 && B) {
-        fireBolt(s, e, B, dir);
+        const bolt = fireBolt(s, e, B, dir);
+        // a dodge waiting on this shot now waits on the bolt
+        const i = s.player.dodging.indexOf(e.id);
+        if (i >= 0) s.player.dodging[i] = bolt.id;
         e.state = 'recover';
         e.t = B.cooldown;
         return [{ type: 'shot', id: e.id }];
@@ -229,7 +345,7 @@ function ranged(s: GameState, e: Enemy, k: EnemyKindContent, dt: number): GameEv
   }
 }
 
-function fireBolt(s: GameState, e: Enemy, B: NonNullable<EnemyKindContent['bolt']>, dir: Vec2): void {
+function fireBolt(s: GameState, e: Enemy, B: NonNullable<EnemyKindContent['bolt']>, dir: Vec2): Projectile {
   const start = e.radius + B.radius;
   const pr: Projectile = {
     id: s.nextId++,
@@ -240,6 +356,7 @@ function fireBolt(s: GameState, e: Enemy, B: NonNullable<EnemyKindContent['bolt'
     radius: B.radius,
   };
   s.projectiles.push(pr);
+  return pr;
 }
 
 /** Pushes overlapping active enemies apart, and out of the player. */
@@ -283,7 +400,9 @@ function separate(s: GameState): void {
  * Moves enemy projectiles by `dt` seconds. Mutates `s`. A bolt that touches the
  * player deals its damage (hurtPlayer: god mode takes none) and is removed; an
  * invulnerable player (dash, phase step) lets it pass. A bolt is also removed
- * when it touches a wall or a pillar, or when its `life` runs out.
+ * when it touches a wall or a pillar, or when its `life` runs out. A bolt with a
+ * close dodge waiting on it pays it out (`closeDodge`) once it has passed the
+ * player (is heading away) or is removed without hitting.
  */
 export function updateProjectiles(s: GameState, dt: number, c: Content): GameEvent[] {
   const events: GameEvent[] = [];
@@ -293,15 +412,19 @@ export function updateProjectiles(s: GameState, dt: number, c: Content): GameEve
     pr.pos.z += pr.vel.z * dt;
     pr.life -= dt;
     if (Math.hypot(pr.pos.x - p.pos.x, pr.pos.z - p.pos.z) <= p.radius + pr.radius && p.invuln <= 0) {
-      events.push(...hurtPlayer(s, pr.damage, c));
+      const hurt = hurtPlayer(s, pr.damage, c);
+      events.push(...hurt, ...endAttack(s, pr.id, hurt.length > 0));
       return false;
     }
     const r = pr.radius;
-    if (pr.pos.x - r <= 0 || pr.pos.z - r <= 0 || pr.pos.x + r >= s.arena.w || pr.pos.z + r >= s.arena.d) return false;
+    let alive = pr.life > EPS;
+    if (pr.pos.x - r <= 0 || pr.pos.z - r <= 0 || pr.pos.x + r >= s.arena.w || pr.pos.z + r >= s.arena.d) alive = false;
     for (const pl of s.arena.pillars) {
-      if (Math.hypot(pr.pos.x - pl.pos.x, pr.pos.z - pl.pos.z) <= pl.r + r) return false;
+      if (Math.hypot(pr.pos.x - pl.pos.x, pr.pos.z - pl.pos.z) <= pl.r + r) alive = false;
     }
-    return pr.life > EPS;
+    const passed = (p.pos.x - pr.pos.x) * pr.vel.x + (p.pos.z - pr.pos.z) * pr.vel.z < 0;
+    if (!alive || passed) events.push(...endAttack(s, pr.id, false));
+    return alive;
   });
   return events;
 }

@@ -75,6 +75,8 @@ export function addDepth(s: GameState, amount: number, c: Content): GameEvent[] 
  * - Otherwise, between waves (encounter 'intro' or 'cleared') depth eases
  *   toward `baseline` at `settleTowardBaselinePerSec`, from above or below, and
  *   never overshoots it. While fighting there is no passive change at all.
+ * - While fighting, a living player regains the tier's `regenPerSec` HP per
+ *   second (never above the maximum). Not between waves.
  * - Tier events for any threshold crossed come out here (see addDepth).
  * Only step() calls this, so depth never moves while the sim isn't running
  * (pause, title screen, a tab in the background).
@@ -97,6 +99,11 @@ export function updateLink(s: GameState, dt: number, c: Content): GameEvent[] {
     }
   }
   const status = s.encounter.status;
+  const p = s.player;
+  const regen = cfg.tierMods[link.tier].regenPerSec;
+  if (status === 'fighting' && regen > 0 && p.hp > 0 && p.hp < p.maxHp) {
+    p.hp = Math.min(p.maxHp, p.hp + regen * dt);
+  }
   if (freeTime > 0 && (status === 'intro' || status === 'cleared')) {
     const ease = cfg.settleTowardBaselinePerSec * freeTime;
     const base = Math.min(cfg.baseline, cfg.max);
@@ -109,8 +116,9 @@ export function updateLink(s: GameState, dt: number, c: Content): GameEvent[] {
 
 /**
  * Depth gained from what the player did this step: `gain.hit` per arc-cutter or
- * phase-step hit (`gain.finisher` instead for the combo's hit 3) and
- * `gain.kill` per kill. step() calls it with the step's events, after weapons
+ * phase-step hit (`gain.finisher` instead for the combo's hit 3), `gain.kill`
+ * per kill (`gain.phaseKill` instead for a phase-step kill) and
+ * `gain.closeDodge` per close dodge. step() calls it with the step's events, after weapons
  * and enemies. Returns the tier events.
  */
 export function depthFromEvents(s: GameState, events: readonly GameEvent[], c: Content): GameEvent[] {
@@ -118,7 +126,8 @@ export function depthFromEvents(s: GameState, events: readonly GameEvent[], c: C
   let total = 0;
   for (const e of events) {
     if (e.type === 'hit') total += e.finisher ? g.finisher : g.hit;
-    else if (e.type === 'enemyDied') total += g.kill;
+    else if (e.type === 'enemyDied') total += e.phase ? g.phaseKill : g.kill;
+    else if (e.type === 'closeDodge') total += g.closeDodge;
   }
   return total > 0 ? addDepth(s, total, c) : [];
 }

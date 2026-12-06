@@ -33,6 +33,13 @@ export interface Player {
   combo: { step: 0 | 1 | 2 | 3; window: number; cooldown: number; queued: boolean };
   /** phase step: seconds until it can be used again */
   phase: { cooldown: number };
+  /**
+   * Close dodges waiting to be confirmed: ids of attacks (a lunging enemy, a
+   * shooter winding up, or a bolt in flight) that were about to hit when a dash
+   * or phase step started. Each pays out `closeDodge` once, when that attack
+   * misses; it is dropped if the attack hits or goes away.
+   */
+  dodging: number[];
 }
 
 export type EnemyKind = 'rusher' | 'shooter' | 'jammer' | 'elite';
@@ -91,12 +98,15 @@ export type GameEvent =
   /** `finisher`: the arc cutter's combo hit 3 */
   | { type: 'hit'; targetId: number; damage: number; pos: Vec2; finisher?: true }
   | { type: 'playerHurt'; damage: number }
-  | { type: 'enemyDied'; id: number; kind: EnemyKind; pos: Vec2 }
+  /** `phase`: killed by the phase step */
+  | { type: 'enemyDied'; id: number; kind: EnemyKind; pos: Vec2; phase?: true }
   | { type: 'telegraph'; id: number; kind: EnemyKind; duration: number }
   | { type: 'dash' }
   | { type: 'phase'; from: Vec2; to: Vec2 }
   /** `blocked`: a wall or pillar is in the way (otherwise the link isn't deep enough yet). */
   | { type: 'phaseDenied'; blocked?: true }
+  /** a dash or phase step got the player out of an attack in its last moments; `pos`: where the player is */
+  | { type: 'closeDodge'; pos: Vec2 }
   /** the link reached a new tier; one event per threshold crossed, in order */
   | { type: 'tierUp'; tier: 1 | 2 | 3 }
   | { type: 'tierDown'; tier: 0 | 1 | 2 }
