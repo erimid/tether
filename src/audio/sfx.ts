@@ -52,6 +52,65 @@ export function nextLoopState(prev: LoopState, events: readonly GameEvent[]): Lo
   return { alarm };
 }
 
+/**
+ * The one-shot sound an event plays, or null (no sound, or one of the special
+ * cases `handle` deals with: swings, windups, tier tones). Pure.
+ *
+ * The relic's counter-strike sends `hit` / `enemyDied` marked `relic`: the hit is
+ * silent (the counter's own sound covers it) and the kill has the relic's own
+ * sound. The relic's sounds (RELIC_SOUNDS) are returned for nothing else.
+ */
+export function soundFor(e: GameEvent): SoundName | null {
+  switch (e.type) {
+    case 'hit':
+      return e.relic ? null : 'hit';
+    case 'enemyDied':
+      return e.relic ? 'relicKill' : 'kill';
+    case 'relicGuard':
+      return 'relicGuard';
+    case 'relicCounter':
+      return 'relicCounter';
+    case 'closeDodge':
+      return 'closeDodge';
+    case 'dash':
+      return 'dash';
+    case 'phase':
+      return 'phase';
+    case 'phaseDenied':
+      return 'phaseDenied';
+    case 'playerHurt':
+      return 'hurt';
+    case 'shot':
+      return 'shot';
+    case 'encounterCleared':
+      return 'cleared';
+    case 'victory':
+      return 'victory';
+    case 'defeat':
+      return 'defeat';
+    default:
+      return null;
+  }
+}
+
+/**
+ * The tier tone for a batch of events: only the last tier change sounds (a jump
+ * across several tiers in one step plays the tone of where it ended). `index`
+ * picks from audio.json `tierUp` (reached tier 1-3) or `tierDown` (fell to tier 0-2). Pure.
+ */
+export function tierTone(events: readonly GameEvent[]): { up: boolean; index: number } | null {
+  let tone: { up: boolean; index: number } | null = null;
+  for (const e of events) {
+    if (e.type === 'tierUp') tone = { up: true, index: e.tier - 1 };
+    else if (e.type === 'tierDown') tone = { up: false, index: e.tier };
+  }
+  return tone;
+}
+
+/** Sounds with a per-batch cap (audio.json `maxPerBatch`), and the stings that always play at exact pitch. */
+const CAPPED: Partial<Record<SoundName, 'hit' | 'kill' | 'shot'>> = { hit: 'hit', kill: 'kill', shot: 'shot' };
+const STINGS: ReadonlySet<SoundName> = new Set<SoundName>(['hurt', 'victory', 'defeat', 'relicGuard', 'relicCounter', 'relicKill']);
+
 interface Loop {
   stop(): void;
 }
@@ -265,54 +324,34 @@ export function createSfx(cfg: AudioContent, initialVolume: number): Sfx {
       }
       if (paused) return;
       const used = { hit: 0, kill: 0, windup: 0, swing: 0, shot: 0 };
-      const one = (name: SoundName, cap?: keyof typeof used, sting = false): void => {
-        if (cap && used[cap]++ >= m.maxPerBatch[cap]) return;
-        play(cfg.sounds[name], { sting });
-      };
+      // the relic acts at most once per step, but a slow frame can batch steps: one of each is enough
+      const played = new Set<SoundName>();
       for (const e of events) {
-        switch (e.type) {
-          case 'swing':
-            if (used.swing++ < m.maxPerBatch.swing) {
-              const layers = cfg.swing[e.step - 1];
-              if (layers) play(layers);
-            }
-            break;
-          case 'hit':
-            one('hit', 'hit');
-            break;
-          case 'enemyDied':
-            one('kill', 'kill');
-            break;
-          case 'dash':
-            one('dash');
-            break;
-          case 'phase':
-            one('phase');
-            break;
-          case 'phaseDenied':
-            one('phaseDenied');
-            break;
-          case 'playerHurt':
-            one('hurt', undefined, true);
-            break;
-          case 'telegraph':
-            if (used.windup++ < m.maxPerBatch.windup) play(cfg.windup[e.kind], { span: e.duration });
-            break;
-          case 'shot':
-            one('shot', 'shot');
-            break;
-          case 'encounterCleared':
-            one('cleared');
-            break;
-          case 'victory':
-            one('victory', undefined, true);
-            break;
-          case 'defeat':
-            one('defeat', undefined, true);
-            break;
-          default:
-            break;
+        if (e.type === 'swing') {
+          if (used.swing++ < m.maxPerBatch.swing) {
+            const layers = cfg.swing[e.step - 1];
+            if (layers) play(layers);
+          }
+          continue;
         }
+        if (e.type === 'telegraph') {
+          if (used.windup++ < m.maxPerBatch.windup) play(cfg.windup[e.kind], { span: e.duration });
+          continue;
+        }
+        const name = soundFor(e);
+        if (!name) continue;
+        const cap = CAPPED[name];
+        if (cap && used[cap]++ >= m.maxPerBatch[cap]) continue;
+        const sting = STINGS.has(name);
+        if (sting && played.has(name)) continue;
+        played.add(name);
+        play(cfg.sounds[name], { sting });
+      }
+      // tier beat: a rising tone (one pitch per tier) or its gentler falling version, at exact pitch
+      const tone = tierTone(events);
+      if (tone) {
+        const layers = (tone.up ? cfg.tierUp : cfg.tierDown)[tone.index];
+        if (layers) play(layers, { sting: true });
       }
     },
   };

@@ -107,7 +107,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   const fx: FxLayer = createFxLayer(kit, content);
   scene.add(actors.group, fx.group);
   // screen-edge effects sit right above the canvas, under any UI added later
-  overlay = createEdgeOverlay(canvas);
+  overlay = createEdgeOverlay(canvas, fxc.closeDodge.hue);
 
   // ---- feel: the visual clock (hit-stop), shake, and eased screen-edge levels ----
   const clock = new VisualClock();
@@ -116,6 +116,8 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   let lastNow = NaN;
   let pull = 0;
   let hurt = 0;
+  /** close dodge: 1 right after it, fading (the pale breath round the screen edge) */
+  let slow = 0;
   const basePos = new THREE.Vector3();
   const camRight = new THREE.Vector3();
   const camUp = new THREE.Vector3();
@@ -172,6 +174,7 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
       if (feel.hitStop > 0) clock.hitStop(feel.hitStop);
       shake.add(feel.trauma);
       if (feel.hurt) hurt = 1;
+      if (feel.dodge) slow = 1;
       actors.applyEvents(events);
       fx.handle(events, s);
 
@@ -202,8 +205,9 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
 
       hurt = Math.max(0, hurt - dt / fxc.hitFlash.hurtDuration);
       const beat = calm ? STEADY_EDGE : 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * fxc.pullAway.pulseHz * t));
-      // calm: a softer hurt flash
-      overlay?.update(pull * fxc.pullAway.edgeOpacity * beat, hurt * (calm ? 0.35 : 0.8));
+      slow = Math.max(0, slow - dt / fxc.closeDodge.life);
+      // calm: a softer hurt flash and a fainter dodge breath
+      overlay?.update(pull * fxc.pullAway.edgeOpacity * beat, hurt * (calm ? 0.35 : 0.8), slow * slow * fxc.closeDodge.edgeOpacity * (calm ? 0.4 : 1));
     },
     fxTime: () => clock.time,
     viewRect: () => canvas.getBoundingClientRect(),

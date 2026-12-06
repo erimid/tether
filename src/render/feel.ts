@@ -132,15 +132,21 @@ export const STEADY_EDGE = 0.6;
  * much shake. `carry.heavy` remembers whether the attack now landing is a heavy
  * one (combo hit 3 or a phase step), since `hit` events don't say; pass the same
  * object every frame. Several hits in one frame don't add up: the biggest wins.
+ *
+ * The relic's counter-strike sends `hit` / `enemyDied` marked `relic`. Those get
+ * none of the player's feel (no hit-stop, no hit or kill shake): the relic has a
+ * small knock of its own, from `relicGuard` and `relicCounter`.
+ * A close dodge holds the view for a blink (`dodge`): visual only, as every hit-stop is.
  */
 export function feelFromEvents(
   events: readonly GameEvent[],
   carry: { heavy: boolean },
-  fx: Pick<FxContent, 'hitStop' | 'shake'>,
-): { hitStop: number; trauma: number; hurt: boolean } {
+  fx: Pick<FxContent, 'hitStop' | 'shake' | 'closeDodge' | 'relic'>,
+): { hitStop: number; trauma: number; hurt: boolean; dodge: boolean } {
   let hitStop = 0;
   let trauma = 0;
   let hurt = false;
+  let dodge = false;
   for (const ev of events) {
     switch (ev.type) {
       case 'swing':
@@ -150,10 +156,12 @@ export function feelFromEvents(
         carry.heavy = true;
         break;
       case 'hit':
+        if (ev.relic) break;
         hitStop = Math.max(hitStop, carry.heavy ? fx.hitStop.heavy : fx.hitStop.hit);
         trauma = Math.max(trauma, carry.heavy ? fx.shake.heavy : fx.shake.hit);
         break;
       case 'enemyDied':
+        if (ev.relic) break;
         hitStop = Math.max(hitStop, fx.hitStop.heavy);
         trauma = Math.max(trauma, fx.shake.kill);
         break;
@@ -161,7 +169,17 @@ export function feelFromEvents(
         trauma = Math.max(trauma, fx.shake.hurt);
         hurt = true;
         break;
+      case 'relicGuard':
+        trauma = Math.max(trauma, fx.relic.guard.shake);
+        break;
+      case 'relicCounter':
+        trauma = Math.max(trauma, fx.relic.counter.shake);
+        break;
+      case 'closeDodge':
+        hitStop = Math.max(hitStop, fx.closeDodge.hold);
+        dodge = true;
+        break;
     }
   }
-  return { hitStop, trauma, hurt };
+  return { hitStop, trauma, hurt, dodge };
 }

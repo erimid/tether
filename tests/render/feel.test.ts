@@ -80,7 +80,30 @@ describe('feelFromEvents', () => {
   });
   it('being hurt shakes but does not stop', () => {
     const f = feelFromEvents([{ type: 'playerHurt', damage: 5 }], { heavy: false }, fx);
-    expect(f).toEqual({ hitStop: 0, trauma: fx.shake.hurt, hurt: true });
+    expect(f).toEqual({ hitStop: 0, trauma: fx.shake.hurt, hurt: true, dodge: false });
+  });
+  it("the relic's counter-strike never borrows the player's hit-stop or shake", () => {
+    const relicHit: GameEvent = { ...hit, relic: true };
+    const relicKill: GameEvent = { type: 'enemyDied', id: 1, kind: 'rusher', pos: { x: 0, z: 0 }, relic: true };
+    const counter: GameEvent = { type: 'relicCounter', targetId: 1, from: { x: 0, z: 0 }, to: { x: 1, z: 0 } };
+    // even right after the player's heavy swing
+    const carry = { heavy: true };
+    expect(feelFromEvents([relicHit, relicKill], carry, fx)).toEqual({ hitStop: 0, trauma: 0, hurt: false, dodge: false });
+    const f = feelFromEvents([counter, relicHit, relicKill], carry, fx);
+    expect(f.hitStop).toBe(0);
+    expect(f.trauma).toBe(fx.relic.counter.shake);
+    expect(carry.heavy).toBe(true);
+    // the player's own hit in the same frame still gets its stop
+    expect(feelFromEvents([counter, relicHit, hit], { heavy: false }, fx).hitStop).toBe(fx.hitStop.hit);
+  });
+  it('a relic guard knocks the view a little, with no stop and no hurt flash', () => {
+    const f = feelFromEvents([{ type: 'relicGuard', pos: { x: 0, z: 0 }, from: { x: 1, z: 0 } }], { heavy: false }, fx);
+    expect(f).toEqual({ hitStop: 0, trauma: fx.relic.guard.shake, hurt: false, dodge: false });
+  });
+  it('a close dodge holds the view for a blink (visual only) and shakes nothing', () => {
+    const f = feelFromEvents([{ type: 'closeDodge', pos: { x: 0, z: 0 } }], { heavy: false }, fx);
+    expect(f).toEqual({ hitStop: fx.closeDodge.hold, trauma: 0, hurt: false, dodge: true });
+    expect(fx.closeDodge.hold).toBeLessThanOrEqual(0.1);
   });
 });
 

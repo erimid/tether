@@ -91,6 +91,8 @@ interface EnemyView {
   flashMats: THREE.MeshToonMaterial[];
   /** 1 right after a hit, fading to 0 */
   flash: number;
+  /** the flash (or death pop) now showing is the relic's: violet, not the player's white */
+  relic: boolean;
   /** pale pulse while a lunging kind winds up (0 = none) */
   windup: number;
   /** seconds left of the death pop (0 = alive) */
@@ -190,7 +192,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
     map: kit.glowTex,
     color: PALETTE.violet,
     transparent: true,
-    opacity: fx.rim.floorGlow * 0.8,
+    opacity: fx.depthGlow.floor[0],
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     toneMapped: false,
@@ -210,7 +212,60 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   const blade = part(playerBody, bladeGeo, kit.toon(PALETTE.steel), 0.22, 0.62, 0.34, 0.015);
   const bladeEdge = glowPart(blade, g(new THREE.BoxGeometry(0.46, 0.015, 0.07)), kit.glow(PALETTE.violet), 0.02, 0.03, 0);
   void bladeEdge;
-  const rim = rimMaterial(PALETTE.violet, 0.55);
+  const dg = fx.depthGlow;
+  const relicHue = new THREE.Color(fx.relic.hue);
+  const dodgeHue = new THREE.Color(fx.closeDodge.hue);
+  const rim = rimMaterial(PALETTE.violet, dg.rim[0]);
+  const rimColor = rim.uniforms.uColor.value as THREE.Color;
+  // Deep link: seams of violet light crawl up the body (strongest at Tier 3). Thin
+  // bright lines on the replica's own shape, so its outline and pose stay readable.
+  const seams = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: relicHue.clone() }, uStrength: { value: 0 }, uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vP;
+      void main() {
+        vP = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor; uniform float uStrength, uTime;
+      varying vec3 vP;
+      void main() {
+        float ang = atan(vP.z, vP.x);
+        float wave = sin(vP.y * 13.0 + sin(ang * 2.0 + uTime * 0.6) * 1.7 - uTime);
+        float line = smoothstep(0.8, 0.97, wave);
+        float a = line * uStrength;
+        gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.5 * line) * a, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  for (const [geo, y] of [[capsuleGeo, 0.52], [headGeo, 1.26]] as const) {
+    const m = new THREE.Mesh(geo, seams);
+    m.position.y = y;
+    m.scale.setScalar(1.025);
+    playerBody.add(m);
+  }
+  /** what the replica shows of the link right now, eased toward the current tier's values */
+  const glow = { rim: dg.rim[0], floor: dg.floor[0], floorSize: dg.floorSize[0], body: dg.body[0], bleed: dg.bleed[0], set: false };
+  /** tier change: +1 right after a tier-up (a kick of rim light and a small swell), -1 after a tier-down (a dip) */
+  let tierKick = 0;
+  /** close dodge: 1 right after it, fading; a pale sheen over the replica */
+  let shimmer = 0;
+  let seamTime = 0;
+  let glowTime = 0;
+  const playerEmissive = new THREE.Color();
+  const paintPlayer = (): void => {
+    // violet from inside at depth, a pale sheen after a close dodge, white when hurt
+    playerEmissive.copy(relicHue).multiplyScalar(glow.body);
+    playerEmissive.lerp(dodgeHue, Math.min(1, shimmer * fx.closeDodge.sheen));
+    playerEmissive.r += 0.85 * hurtFlash;
+    playerEmissive.g += 0.85 * hurtFlash;
+    playerEmissive.b += 0.85 * hurtFlash;
+    for (const m of playerMats) m.emissive.copy(playerEmissive);
+  };
   const rimBody = new THREE.Mesh(capsuleGeo, rim);
   rimBody.position.y = 0.52;
   rimBody.scale.setScalar(1.06);
@@ -272,8 +327,8 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   const eliteEye = g(new THREE.BoxGeometry(0.03, 0.035, 0.2));
 
   const views = new Map<number, EnemyView>();
-  /** ids whose `enemyDied` event has arrived: their view plays the death pop instead of vanishing */
-  const died = new Set<number>();
+  /** ids whose `enemyDied` event has arrived: their view plays the death pop instead of vanishing (true: the relic's kill) */
+  const died = new Map<number, boolean>();
 
   // per kind: rim light (fresnel shell), see-through silhouette behind cover, floor glow
   const hueMats = {} as Record<EnemyKind, { rim: THREE.ShaderMaterial; xray: THREE.ShaderMaterial; floor: THREE.MeshBasicMaterial }>;
@@ -425,6 +480,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       owned,
       flashMats,
       flash: 0,
+      relic: false,
       windup: 0,
       dying: 0,
       ground: [shadowBlob, floorGlow, ring],
@@ -439,11 +495,14 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
 
   const white = new THREE.Color('#ffffff');
 
+  const flashColor = new THREE.Color();
   const setFlash = (v: EnemyView): void => {
     const f = v.dying > 0 ? 1 : v.flash;
-    const glow = Math.max(f, v.windup);
-    for (const m of v.flashMats) m.emissive.setScalar(glow);
-    if (f > 0) v.eyes.color.copy(v.eyeColor).lerp(white, f);
+    // struck by the player: white. Struck by the relic: the relic's violet, never the player's white.
+    if (v.relic && f >= v.windup) flashColor.copy(relicHue).multiplyScalar(f);
+    else flashColor.setScalar(Math.max(f, v.windup));
+    for (const m of v.flashMats) m.emissive.copy(flashColor);
+    if (f > 0) v.eyes.color.copy(v.eyeColor).lerp(v.relic ? relicHue : white, f);
   };
 
   /** The death pop: the body, flashed white, flattens into the deck and is gone. */
@@ -572,13 +631,21 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
           const v = views.get(ev.targetId);
           if (v) {
             v.flash = 1;
+            v.relic = ev.relic === true;
             setFlash(v);
           }
         } else if (ev.type === 'enemyDied') {
-          died.add(ev.id);
+          died.set(ev.id, ev.relic === true);
         } else if (ev.type === 'playerHurt') {
           hurtFlash = 1;
-          for (const m of playerMats) m.emissive.setScalar(0.85);
+          paintPlayer();
+        } else if (ev.type === 'tierUp') {
+          tierKick = 1;
+        } else if (ev.type === 'tierDown') {
+          tierKick = -1;
+        } else if (ev.type === 'closeDodge') {
+          shimmer = 1;
+          paintPlayer();
         }
       }
     },
@@ -590,7 +657,32 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       const t = s.time;
       interp.begin(s.time);
       hurtFlash = Math.max(0, hurtFlash - dt / fx.hitFlash.hurtDuration);
-      for (const m of playerMats) m.emissive.setScalar(0.85 * hurtFlash);
+      shimmer = Math.max(0, shimmer - dt / fx.closeDodge.life);
+      tierKick -= Math.sign(tierKick) * Math.min(Math.abs(tierKick), dt / fx.tierPulse.kickLife);
+
+      // link depth on the replica: rim, floor pool, glow from inside and seams, per tier
+      const tier = s.link.tier;
+      const k = glow.set ? Math.min(1, dt * dg.easePerSec) : 1;
+      glow.set = true;
+      glow.rim += (dg.rim[tier] - glow.rim) * k;
+      glow.floor += (dg.floor[tier] - glow.floor) * k;
+      glow.floorSize += (dg.floorSize[tier] - glow.floorSize) * k;
+      glow.body += (dg.body[tier] - glow.body) * k;
+      glow.bleed += (dg.bleed[tier] - glow.bleed) * k;
+      seamTime += dt * dg.veinSpeed;
+      // the deep light breathes slowly; steady with "reduce flashing" on
+      glowTime += dt;
+      const breathe = calm ? 1 : 1 - dg.breatheDepth * (0.5 + 0.5 * Math.sin(glowTime * Math.PI * 2 * dg.breatheHz));
+      const calmK = calm ? fx.tierPulse.calmScale : 1;
+      const up = Math.max(0, tierKick);
+      const down = Math.max(0, -tierKick);
+      rim.uniforms.uStrength.value = Math.max(0, glow.rim * (1 - 0.5 * down) + fx.tierPulse.kick * up * up * calmK);
+      rimColor.set(PALETTE.violet).lerp(dodgeHue, shimmer);
+      seams.uniforms.uStrength.value = glow.bleed * breathe;
+      seams.uniforms.uTime.value = seamTime;
+      playerGlowMat.opacity = Math.min(1, glow.floor * (1 + 0.5 * up * calmK));
+      playerGlow.scale.setScalar(glow.floorSize);
+      paintPlayer();
 
       // player
       const pl = s.player;
@@ -605,6 +697,8 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
         playerBody.rotation.z = pl.dash.active > 0 ? -0.35 : 0;
         playerBody.position.y = Math.sin(t * 3) * 0.02;
       }
+      // tier-up: a small, quick swell with the pulse
+      playerBody.scale.setScalar(1 + 0.07 * up * up);
 
       // enemies
       const alive = new Set<number>();
@@ -624,7 +718,10 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       for (const [id, v] of views) {
         if (alive.has(id)) continue;
         // killed (its enemyDied event came): play the death pop, then go
-        if (v.dying === 0 && died.has(id)) v.dying = fx.hitFlash.deathDuration;
+        if (v.dying === 0 && died.has(id)) {
+          v.dying = fx.hitFlash.deathDuration;
+          v.relic = died.get(id) === true;
+        }
         if (v.dying > 0 && updateDying(v, dt)) continue;
         removeEnemy(id, v);
       }
@@ -656,6 +753,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       bolts.clear();
       for (const geo of geoms) geo.dispose();
       rim.dispose();
+      seams.dispose();
       xray.dispose();
       playerGlowMat.dispose();
       for (const k of ENEMY_KIND_LIST) {
