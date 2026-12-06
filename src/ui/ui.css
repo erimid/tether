@@ -162,8 +162,32 @@
   }
 }
 .meter--link .meter__fill {
-  background: linear-gradient(180deg, #9ffbe0, var(--teal) 55%, #2cb894);
-  box-shadow: 0 0 8px #5ef2c255;
+  /* relic violet: paler at low depth, saturating as the link goes deeper */
+  background: linear-gradient(180deg, #d8c6ff, var(--violet) 55%, #6f45d6);
+  box-shadow: 0 0 calc(4px * var(--ui)) #a77bff66;
+  filter: saturate(calc(0.55 + 0.45 * var(--depth, 0)));
+}
+.meter--link[data-tier='3'] .meter__fill {
+  box-shadow: 0 0 calc(12px * var(--ui)) #a77bffcc;
+}
+.meter__tier {
+  grid-column: 2 / 4;
+  min-height: 1.2em;
+  font-size: calc(10.5px * var(--ui));
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--violet);
+  text-shadow: 0 0 calc(8px * var(--ui)) #a77bff88;
+}
+.meter__tier--pop {
+  animation: tier-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes tier-pop {
+  0% {
+    transform: translateX(calc(-8px * var(--ui))) scale(1.35);
+    color: #fff;
+    opacity: 0;
+  }
 }
 /* the moment the link changes tier: one sharp flash on the bar */
 .meter--snap .meter__bar {
@@ -181,8 +205,13 @@
   width: 2px;
   margin-left: -1px;
   background: var(--ink);
-  opacity: 0.85;
+  opacity: 0.45;
   text-decoration: none;
+}
+.meter__mark--phase {
+  opacity: 0.95;
+  width: 3px;
+  margin-left: -1.5px;
 }
 .hud__top {
   position: absolute;

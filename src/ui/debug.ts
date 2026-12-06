@@ -1,6 +1,6 @@
 // The debug panel (Ctrl+Shift+D, hidden until then, on the live site too).
 // Spawn enemies at the cursor, kill all, jump to an encounter, restart, god
-// mode, HP and link depth sliders, the ship pulling away,
+// mode, HP and link depth sliders, link tier buttons, a forced relic guard, the ship pulling away,
 // a frame time readout, and live tuning of link.json, weapons.json and
 // enemies.json (changes apply at once; "Copy tuning JSON" copies the numbers).
 //
@@ -9,7 +9,7 @@
 import type { Content, EnemyKind, GameEvent, GameState, Vec2 } from '../rules/types';
 import { ENEMY_KINDS, loadContent } from '../content/index';
 import { startPullAway } from '../rules/link';
-import { debugJumpTo, debugKillAll, debugSetDepth, debugSetHp, debugSpawn, syncTuning } from '../rules/debug';
+import { debugForceRelic, debugJumpTo, debugKillAll, debugSetDepth, debugSetHp, debugSpawn, syncTuning } from '../rules/debug';
 import { copyText } from './clipboard';
 
 export interface DebugHooks {
@@ -218,10 +218,28 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
   };
   const hp = slider('HP', (v) => debugSetHp(s, v));
   const link = slider('Depth', (v) => h.emit(debugSetDepth(s, v, c)));
+  // tier buttons jump the depth to the middle of that tier (Tier 0: the baseline), so it holds for a moment
+  const tierBtns = [0, 1, 2, 3].map((t) =>
+    button(`Tier ${t}`, () => {
+      h.assisted();
+      h.emit(debugSetDepth(s, t > 0 ? (c.link.tiers[t - 1] + (c.link.tiers[t] ?? c.link.max)) / 2 : c.link.baseline, c));
+    }),
+  );
+  // the guard toggle shows `s.relic.forced` itself (restarts and jumps clear it), re-read every refresh
+  const relic = el('input');
+  relic.type = 'checkbox';
+  relic.addEventListener('change', () => {
+    h.assisted();
+    debugForceRelic(s, relic.checked);
+  });
+  const relicLabel = el('label', 'debug__check');
+  relicLabel.append(relic, document.createTextNode(' Force relic guard'));
   player.append(
     godLabel,
     hp.wrap,
     link.wrap,
+    row(...tierBtns),
+    relicLabel,
     row(
       button('Trigger ship pull-away (10 s)', () => {
         h.assisted();
@@ -404,6 +422,8 @@ export function createDebugPanel(host: HTMLElement, h: DebugHooks): DebugPanel {
       const st = `Wave ${s.encounter.index + 1}/${c.encounters.list.length} · group ${sent}/${more + 1} · ${s.encounter.status} · Enemies: ${alive}`;
       if (st !== lastOf.status) status.textContent = lastOf.status = st;
       god.checked = s.settings.godMode;
+      relic.checked = s.relic.forced;
+      tierBtns.forEach((b, t) => b.classList.toggle('debug__btn--on', s.link.tier === t));
       const hpKey = `${Math.round(s.player.hp)}/${s.player.maxHp}`;
       if (hpKey !== lastOf.hp) {
         lastOf.hp = hpKey;

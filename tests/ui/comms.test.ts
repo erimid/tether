@@ -84,3 +84,14 @@ describe('hold timer (comms lines wait while the game is paused)', () => {
     expect(t.pending).toBe(false);
   });
 });
+
+describe('link lines', () => {
+  it('say each new link trigger once, and never talk about locked specials or sloppy controls', () => {
+    const d = createCommsDirector(content.comms);
+    for (const t of ['firstTierUp', 'firstDeep', 'firstResonant', 'firstCloseDodge', 'firstRelicGuard', 'firstRelicCounter', 'jammerPullingOut'] as const) {
+      expect(d.fire(t).length).toBeGreaterThan(0);
+      expect(d.fire(t)).toEqual([]);
+    }
+    for (const l of content.comms.lines) expect(l.text).not.toMatch(/lock|sloppy|fuzz|drift/i);
+  });
+});

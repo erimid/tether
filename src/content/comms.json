@@ -1,5 +1,5 @@
 {
-  "speaker": { "name": "Ash", "role": "Pilot" },
+  "speaker": { "name": "Rafe", "role": "Pilot" },
   "lines": [
     { "id": "intro-01", "trigger": "intro", "text": "Morning, Captain. Use WASD to move your replica around the hold." },
     { "id": "intro-02", "trigger": "intro", "text": "Mouse to aim, left click to swing the arc cutter. Give it a go." },
@@ -15,6 +15,15 @@
     { "id": "waveCleared-01", "trigger": "waveCleared", "text": "Clean sweep. I'm patching the replica up while it's quiet." },
     { "id": "waveCleared-02", "trigger": "waveCleared", "text": "Solid work. Next lot's on the way, don't get comfortable." },
     { "id": "victory-01", "trigger": "victory", "text": "That's the lot cleared. Tight work, Captain. Let's get home." },
-    { "id": "defeat-01", "trigger": "defeat", "text": "Body's wrecked, but you're fine. Shake it off, we'll go again." }
+    { "id": "defeat-01", "trigger": "defeat", "text": "Body's wrecked, but you're fine. Shake it off, we'll go again." },
+    { "id": "firstTierUp-01", "trigger": "firstTierUp", "text": "Tier up, Captain. Easy, easy, you're sinking in nicely." },
+    { "id": "firstDeep-01", "trigger": "firstDeep", "text": "Deep link, Captain. Phase step's yours now: right click or E. Use it on a crowd." },
+    { "id": "firstResonant-01", "trigger": "firstResonant", "text": "Resonant, Captain. That's the top of the link. Try not to get cocky up here." },
+    { "id": "firstCloseDodge-01", "trigger": "firstCloseDodge", "text": "Nice dodge, Captain. That was close enough to count its breath." },
+    { "id": "firstRelicGuard-01", "trigger": "firstRelicGuard", "text": "Something violet flared and ate that hit clean. ...That wasn't you, was it?" },
+    { "id": "firstRelicGuard-02", "trigger": "firstRelicGuard", "text": "Hit never landed. Lucky. Wait, you didn't do that, did you, Captain?" },
+    { "id": "firstRelicCounter-01", "trigger": "firstRelicCounter", "text": "Violet lash just took out the one next to you. Didn't see that coming." },
+    { "id": "firstRelicCounter-02", "trigger": "firstRelicCounter", "text": "Another violet lash, right on the nearest one. I'm not complaining, Captain." },
+    { "id": "jammerPullingOut-01", "trigger": "jammerPullingOut", "text": "That drum's hauling you out of deep, Captain. Link's slipping, hang on." }
   ]
 }

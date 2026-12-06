@@ -61,6 +61,8 @@ export interface LinkContent {
   pullAway: { duration: number; sinkPerSec: number; cap: number };
   /** one entry per tier, 0 to 3 */
   tierMods: [TierModsContent, TierModsContent, TierModsContent, TierModsContent];
+  /** what each link tier is called on the meter, tiers 0 to 3 (tier 0 is unnamed, so empty) */
+  tierNames: [string, string, string, string];
   /** lowest tier at which phase step is available */
   phaseMinTier: number;
   /** a dash or phase step this many seconds before an attack lands counts as a close dodge */
@@ -276,6 +278,13 @@ export const COMMS_TRIGGERS = [
   'phaseHint',
   'firstPhaseDenied',
   'pullAwayStart',
+  'firstTierUp',
+  'firstDeep',
+  'firstResonant',
+  'firstCloseDodge',
+  'firstRelicGuard',
+  'firstRelicCounter',
+  'jammerPullingOut',
   'waveCleared',
   'victory',
   'defeat',
@@ -496,6 +505,9 @@ function validateLink(raw: unknown): LinkContent {
       finisherDamage: r.num(`${q}.finisherDamage`, { min: 0 }),
     };
   }) as LinkContent['tierMods'];
+  const nameList = r.arr('tierNames');
+  if (nameList.length !== 4) throw new ContentError(file, `field "tierNames" must list exactly 4 names, tiers 0 to 3 (got ${nameList.length})`);
+  const tierNames = nameList.map((_, i) => r.str(`tierNames.${i}`)) as LinkContent['tierNames'];
   const phaseMinTier = r.num('phaseMinTier', { min: 0 });
   if (!Number.isInteger(phaseMinTier) || phaseMinTier > 3) {
     throw new ContentError(file, `field "phaseMinTier" must be a whole number from 0 to 3 (got ${phaseMinTier})`);
@@ -524,6 +536,7 @@ function validateLink(raw: unknown): LinkContent {
       cap: atMostMax('pullAway.cap'),
     },
     tierMods,
+    tierNames,
     phaseMinTier,
     closeDodgeWindow: r.num('closeDodgeWindow', { min: 0 }),
     relic: {
