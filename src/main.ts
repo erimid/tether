@@ -34,6 +34,8 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'shots') {
   showcase = applyShowcase(state, content, location.search);
 }
 let frozen = showcase?.frozen ?? false;
+// the closer shot's camera scale is set once here; the renderer keeps it through every re-fit
+if (showcase) view.setCameraScale(showcase.cameraScale);
 
 // Keyboard and mouse. Screen points are client px (x = clientX, z = clientY);
 // the renderer projects them onto the floor. Until the mouse moves, the player
