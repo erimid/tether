@@ -154,10 +154,18 @@ const ENEMY_KIND_LIST: readonly EnemyKind[] = ['rusher', 'shooter', 'jammer', 'e
 /** What the replica's clips need from the game (see replica/animator.ts). Without it the model holds its ready stance. */
 export interface ReplicaAnimOptions {
   content: ReplicaContent;
-  /** the link tier's attack speed now (link.json tierMods) */
-  attackSpeed(s: GameState): number;
-  /** the player's top run speed now (player.json speed times the tier's moveSpeed) */
-  runSpeed(s: GameState): number;
+  /**
+   * The tier's speeds now, read once a frame. The caller may hand back the same
+   * object every time (no allocation per frame); it is read at once, never kept.
+   */
+  speeds(s: GameState): ReplicaSpeeds;
+}
+
+export interface ReplicaSpeeds {
+  /** the link tier's attack speed (link.json tierMods) */
+  attackSpeed: number;
+  /** the player's top run speed (player.json speed times the tier's moveSpeed) */
+  runSpeed: number;
 }
 
 /**
@@ -744,12 +752,21 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       // call with the same asset would dispose what the new view is about to
       // use: ignore it. A different asset replaces the old view as before.
       if (asset === replicaAsset) return;
+      // build the new view and its animator first: if either throws, the old
+      // ones (or the capsule) stay as they were, never half replaced
+      const view = createReplicaView(asset, kit, fx);
+      let next: Animator | null = null;
+      try {
+        if (anim && asset.clips.length > 0) next = createAnimator(view.root, asset.clips, anim.content);
+      } catch (err) {
+        view.dispose();
+        throw err;
+      }
       replicaAsset = asset;
       animator?.dispose();
-      animator = null;
+      animator = next;
       replica?.dispose();
-      replica = createReplicaView(asset, kit, fx);
-      if (anim && asset.clips.length > 0) animator = createAnimator(replica.root, asset.clips, anim.content);
+      replica = view;
       capsule.removeFromParent();
       playerBody.add(replica.root);
       // the suit lights show the tiers now: no floor rings
@@ -849,8 +866,9 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
         // the clips carry the dash lunge, the fall and the breathing: no capsule tilts
         playerBody.rotation.z = 0;
         playerBody.position.y = 0;
-        attackSpeedNow = anim.attackSpeed(s);
-        animator.update(dt, { vel: playerVel, facing: pl.facing, speed: anim.runSpeed(s), dead: pl.hp <= 0, dashing: pl.dash.active > 0 });
+        const sp = anim.speeds(s);
+        attackSpeedNow = sp.attackSpeed;
+        animator.update(dt, { vel: playerVel, facing: pl.facing, speed: sp.runSpeed, dead: pl.hp <= 0, dashing: pl.dash.active > 0 });
       } else if (pl.hp <= 0) {
         playerBody.rotation.z = -Math.PI / 2 + 0.15;
         playerBody.position.y = 0.26;

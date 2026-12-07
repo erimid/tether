@@ -25,8 +25,10 @@ const RATE_MAX = 1.8;
  * direction is measured in the facing's own frame and shared between the two
  * nearest of fwd / right / back / left, linearly by angle.
  */
-export function runWeights(vel: Vec2, facing: Vec2, speed: number): RunWeights {
-  const w: RunWeights = { idle: 0, fwd: 0, back: 0, left: 0, right: 0 };
+export function runWeights(vel: Vec2, facing: Vec2, speed: number, out?: RunWeights): RunWeights {
+  // `out`: filled in and handed back, so a caller running every frame allocates nothing
+  const w: RunWeights = out ?? { idle: 0, fwd: 0, back: 0, left: 0, right: 0 };
+  w.idle = w.fwd = w.back = w.left = w.right = 0;
   const v = Math.hypot(vel.x, vel.z);
   if (v < IDLE_SHARE * speed || v === 0) {
     w.idle = 1;

@@ -112,8 +112,13 @@ function aimHalf(half: THREE.Object3D, rest: THREE.Quaternion, partner: THREE.Ob
 }
 
 /**
- * Keeps every piston joined: each half turns to face its partner's pivot. A
- * half's pivot never moves on its bone, so the order doesn't matter.
+ * Keeps every piston joined: each half turns to face its partner's pivot. The
+ * order of the two halves doesn't matter: a half's pivot never moves on its
+ * bone (turning the cylinder doesn't move the point the rod aims at), and each
+ * half reads fresh matrices for itself, because getWorldPosition and
+ * worldToLocal refresh their own object's chain of parents before reading
+ * (three r160). Neither half relies on the other having refreshed a bone first
+ * (checked by swapping the order on a bent, stale-matrix joint).
  *
  * No whole-model matrix update here (this runs every frame): getWorldPosition
  * and worldToLocal each refresh only their own object's chain of parents,
@@ -317,6 +322,8 @@ export function createReplicaView(asset: ReplicaAsset, kit: MaterialKit, fx: FxC
       for (const m of owned) m.dispose();
       for (const g of geometries) g.dispose();
       for (const t of textures) t.dispose();
+      // the skeletons' bone textures (shadow copies share their source's skeleton)
+      for (const sk of new Set(skinned.map((m) => m.skeleton))) sk.dispose();
     },
   };
 }

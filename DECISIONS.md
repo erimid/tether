@@ -383,6 +383,13 @@ The replica now has its model, suit and animations (spec: `docs/superpowers/spec
 - **Not fixed, model:** a few stray plate slivers at the shoulders and collar, plates that are a little soft and lumpy up close, a shallow dent on the helmet crown, and the plates' shading normals. None show at game size. They'd matter if the camera moved much closer or the model were used in a cutscene.
 - **Not fixed, floor contact:** in the dash the back foot dips about 1 cm under the deck, and the phase-step landing about 2 cm for a few frames.
 
+### Whole-branch review fixes (2026-12-07)
+
+- **Moving during the "waking up" move no longer glides him along slumped.** Every fight opens on that move, about a second long, and the legs used to stay in it even if you ran straight away. Now the moment you move, it fades out over 0.15 s (the same blend as starting to run) and the run takes the whole body. A swing, dash or phase step already cut it short as before. Standing still lets it play out.
+- **Getting hit while running no longer slides the legs.** The flinch used to take the whole body, so the legs froze mid-stride while he kept moving. Now, while he's moving, the flinch plays on the upper body only and the legs keep running, like a relic guard. Standing still, it still takes the whole body.
+- **The title can't wait forever for the model.** If the model's download stalls, the game gives up after 25 seconds, logs an error and plays with the capsule. A download that turns up after that is ignored.
+- Smaller clean-ups with no visible change: the animation no longer creates throwaway objects every frame, the tier's speeds are read once a frame instead of twice, the model's skeleton is freed with the model, and a model that fails to set up can't leave the replica half-swapped.
+
 ### Known issues
 
 - **Nothing here has been felt by hand.** Timings were measured and frames were looked at, but whether the hit freeze with the blade on the enemy feels right needs the playtest. If it feels sticky, `fx.json` `hitStop` is the dial. If swings feel late or early, `replica.json` `swingLead`.
