@@ -400,3 +400,8 @@ The replica now has its model, suit and animations (spec: `docs/superpowers/spec
 - **The smoke check "title, HUD, comms line and pause menu" fails often on a slow machine,** and did before this task (5 of 6 runs on the starting commit here, with nothing else running). The click on the comms line never lands, and the page at the moment of failure shows health at 0. The likely cause, not confirmed: on a machine this slow the fight is lost before the check gets its click in, and the end screen covers the line. It has been passing on the check machines, which are faster. It needs a look of its own: a follow-up, not part of this pass.
 - **The dash and phase-step picture strips freeze the rules at the start of the move,** so they show the pose, not the travel.
 - **Camera size is still open.** Everything was tuned at the shipped size and checked at 15% closer (`after-fight-tier3-closer.png`): nothing breaks there.
+
+### Replica look playtest (Eric, 2026-12-07)
+
+- Eric played the live build (v0.1.0 · 5768f3e): "Looks good, let's continue." The suit, moves, pale-blue suit lights, full-body finisher and the victory change stand as shipped.
+- Camera size: no change asked for, so the fight camera stays at the shipped size. The 15% closer option is still a one-line change in `fx.json` if he asks for it.
