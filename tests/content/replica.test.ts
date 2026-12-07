@@ -48,4 +48,16 @@ describe('replica.json', () => {
     b.runSpeed = 0;
     expect(() => loadContent({ replica: b })).toThrow(/replica\.json.*runSpeed/);
   });
+
+  it('rejects a swing lead that is not shorter than every hit time (the swing would start past its hit)', () => {
+    const a = copy();
+    a.swingLead = 0.09;
+    expect(() => loadContent({ replica: a })).toThrow(/replica\.json.*swingLead.*hitTime/);
+    const b = copy();
+    b.swingLead = b.hitTime[0];
+    expect(() => loadContent({ replica: b })).toThrow(/replica\.json.*swingLead/);
+    const ok = copy();
+    ok.swingLead = Math.min(...ok.hitTime) - 0.001;
+    expect(() => loadContent({ replica: ok })).not.toThrow();
+  });
 });

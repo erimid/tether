@@ -10,7 +10,7 @@ from mathutils import Vector
 
 import body as B
 
-VEIN = (0.72, 0.86, 1.0)     # the player's pale-blue light (fx.json player hue)
+LIGHT = (0.72, 0.86, 1.0)    # the suit lights in the file and the previews; the game colours them itself, from fx.json
 RELIC = (0.62, 0.45, 1.0)    # the relic's violet
 PLATE = (0.07, 0.072, 0.078)
 ACCENT = (0.72, 0.42, 0.06)  # heavy-machinery yellow
@@ -44,7 +44,7 @@ def materials():
         'rod': _mat('rod', (0.75, 0.74, 0.72), 0.12, 1.0),
         'undersuit': _mat('undersuit', (0.035, 0.037, 0.042), 0.4, 0.9),
         'visor': _mat('visor', (0.25, 0.31, 0.38), 0.03, 0.0, alpha=0.12),
-        'light': _mat('light', (0.05, 0.05, 0.06), 0.3, emit=VEIN),
+        'light': _mat('light', (0.05, 0.05, 0.06), 0.3, emit=LIGHT),
         'relic': _mat('relic', (0.05, 0.05, 0.06), 0.3, emit=RELIC),
         'blade': _mat('blade', (0.42, 0.44, 0.47), 0.22, 1.0),
     }

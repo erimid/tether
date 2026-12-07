@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadContent } from '../../src/content/index';
 import { clipDuration, readGlbJson, type GltfAnimation, type GltfJson } from './glb';
@@ -64,5 +65,35 @@ describe('replica.glb clips', () => {
   it('the upper body root is a bone in the skeleton', () => {
     const bones = json.skins![0].joints.map((i) => json.nodes![i].name);
     expect(bones).toContain(replica.upperBodyRoot);
+  });
+
+  // tools/replica/build.py measures the hit frames and the run's ground speed from the clips it
+  // has just made and writes them to tools/replica/measured.json. replica.json carries rounded
+  // copies for the game. If a clip is re-timed and replica.json is not updated, this fails.
+  describe('replica.json against the numbers the build measured', () => {
+    const measured = JSON.parse(readFileSync(fileURLToPath(new URL('../../tools/replica/measured.json', import.meta.url)), 'utf8')) as {
+      hitTime: number[];
+      runSpeed: number;
+      duration: Record<string, number>;
+    };
+    const FRAME = 1 / 60;
+
+    it('measured.json belongs to this replica.glb: same clips, same lengths', () => {
+      expect(Object.keys(measured.duration).sort()).toEqual([...clips.keys()].sort());
+      for (const [name, seconds] of Object.entries(measured.duration)) expect(duration(name), name).toBeCloseTo(seconds, 2);
+    });
+
+    it("each hitTime is within one frame of the swing's measured hit", () => {
+      expect(measured.hitTime).toHaveLength(3);
+      replica.hitTime.forEach((t, i) => expect(Math.abs(t - measured.hitTime[i]), `hitTime[${i}]`).toBeLessThanOrEqual(FRAME + 1e-9));
+    });
+
+    it("runSpeed is within 5% of the run clips' measured ground speed, so the feet don't slide", () => {
+      expect(Math.abs(replica.runSpeed - measured.runSpeed) / measured.runSpeed).toBeLessThanOrEqual(0.05);
+    });
+
+    it('the run clips are made for the walking speed in player.json (tiers scale both alike)', () => {
+      expect(replica.runSpeed).toBeCloseTo(loadContent().player.speed, 5);
+    });
   });
 });

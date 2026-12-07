@@ -23,6 +23,7 @@
 // - `&alone`: no enemies at all (the replica alone in the arena).
 // - `&empty`: no enemies and the fight still running (an endless intro), so the
 //   replica can still move, swing, dash and phase step (`&alone` ends the run).
+// - `&mortal`: god mode off, so enemy hits hurt (for the hurt-flash shots).
 // - `?showcase=pullaway`: the ship starts pulling away at once.
 // - `&hp=<n>&link=<n>`: start with that HP and link depth (a representative mid-fight HUD).
 //   `&holdLink` keeps the depth there (jammers and hits can't move it).
@@ -66,7 +67,7 @@ export function applyShowcase(state: GameState, content: Content, search: string
   const frozen = showcase === 'spawning';
   const encounter4 = showcase === 'encounter4';
   const initialEvents: GameEvent[] = [];
-  state.settings.godMode = true;
+  state.settings.godMode = !params.has('mortal');
   state.encounter.status = 'fighting';
   if (showcase === 'pullaway') initialEvents.push(...startPullAway(state, content.link.pullAway.duration));
   const spots: [Parameters<typeof spawnEnemy>[1], number, number][] = [

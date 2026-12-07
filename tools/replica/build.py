@@ -9,6 +9,7 @@
 See README.md in this folder for what the file contains.
 """
 import math
+import json
 import os
 import sys
 
@@ -357,6 +358,36 @@ def add_clips(lib):
     print('  hitTime (measured): ' + ', '.join(f'{t:.3f}' for t in m['hitTime']))
     mean, low, high, n = m['runSpeed']
     print(f'  runSpeed (measured): {mean:.2f} units/s (average of {n} planted frames, which run from {low:.2f} to {high:.2f})')
+    return {'hitTime': [round(t, 3) for t in m['hitTime']], 'runSpeed': round(mean, 2),
+            'duration': {name: round(seconds, 3) for name, seconds in m['duration'].items()}}
+
+
+MEASURED = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'measured.json')
+REPLICA_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'content', 'replica.json')
+HIT_DRIFT = 1 / C.FPS    # replica.json's hitTime may be this far from the clip's (one frame)
+RUN_DRIFT = 0.05         # and its runSpeed this share off
+
+
+def check_measured(m):
+    """Writes the measured numbers next to this script and compares them with the game's replica.json.
+
+    `tests/assets/replicaClips.test.ts` makes the same comparison, so the checks catch a clip that was
+    re-timed without replica.json being updated. Returns the list of things that drifted (empty: fine).
+    """
+    with open(MEASURED, 'w') as f:
+        json.dump(m, f, indent=2)
+        f.write('\n')
+    with open(REPLICA_JSON) as f:
+        game = json.load(f)
+    drift = []
+    if len(game['hitTime']) != len(m['hitTime']):
+        drift.append(f"replica.json lists {len(game['hitTime'])} hitTime values, but the build measured {len(m['hitTime'])} swings")
+    for i, (have, want) in enumerate(zip(game['hitTime'], m['hitTime'])):
+        if abs(have - want) > HIT_DRIFT + 1e-9:
+            drift.append(f'hitTime[{i}] is {have} in replica.json, but swing_{i + 1} now hits at {want}')
+    if abs(game['runSpeed'] - m['runSpeed']) > RUN_DRIFT * m['runSpeed']:
+        drift.append(f"runSpeed is {game['runSpeed']} in replica.json, but the run clips now cover {m['runSpeed']} units/s")
+    return drift
 
 
 GAME_HEIGHT = 1.45
@@ -367,8 +398,12 @@ if __name__ == '__main__':
     if '--preview-only' not in args and '--clips-only' not in args:
         lib = C.read_library(C.LIBRARY)
         build()
-        add_clips(lib)
+        drift = check_measured(add_clips(lib))
         export()
+        if drift:
+            # the file is written (so the clip can be looked at), but the build fails until the game's numbers match
+            sys.exit('\nsrc/content/replica.json is out of step with the clips:\n  ' + '\n  '.join(drift)
+                     + '\nUpdate replica.json to the measured numbers above (also in tools/replica/measured.json).')
     if '--preview' in args or '--preview-only' in args:
         preview()
         if '--rest' in args:

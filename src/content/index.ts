@@ -212,6 +212,20 @@ export interface FxContent {
   /** ship pulling away: edge pulse rate and strength, and how deep the cabin lights dip (0-1) */
   pullAway: { pulseHz: number; edgeOpacity: number; flickerDepth: number };
   /**
+   * The replica model's own lights. One value per tier (0-3) in each list; changes ease
+   * in at depthGlow.easePerSec. `lights`: strength of the seam, actuator and ear lights
+   * (1 = the player's hue at full strength; above 1 they whiten). `relicSlit`: strength of
+   * the violet chest slit and power core. `rim`: the edge light on the suit, in the
+   * player's hue: `strength` per tier, `power` how tight to the edge it sits (higher =
+   * thinner), `relicFlash` its strength at the peak of a relic guard or counter, when it
+   * turns the relic's violet.
+   */
+  suit: {
+    lights: TierValues;
+    relicSlit: TierValues;
+    rim: { strength: TierValues; power: number; relicFlash: number };
+  };
+  /**
    * How the replica shows link depth. Each list has one value per tier (0-3):
    * `rim` edge-light strength, `floor` the pool of light under it (opacity) and
    * `floorSize` its size (x), `body` violet glow in the body itself (0-1), `bleed`
@@ -849,6 +863,11 @@ function validateFx(raw: unknown): FxContent {
       edgeOpacity: unit('pullAway.edgeOpacity'),
       flickerDepth: unit('pullAway.flickerDepth'),
     },
+    suit: {
+      lights: perTier('suit.lights', size),
+      relicSlit: perTier('suit.relicSlit', size),
+      rim: { strength: perTier('suit.rim.strength', size), power: time('suit.rim.power'), relicFlash: size('suit.rim.relicFlash') },
+    },
     depthGlow: {
       rim: perTier('depthGlow.rim', size),
       floor: perTier('depthGlow.floor', unit),
@@ -1015,10 +1034,6 @@ function validateAudio(raw: unknown): AudioContent {
   };
 }
 
-/**
- * Validates and returns all game content. Pass `overrides` to replace one or
- * more files (used by tests and, later, the debug tuning panel).
- */
 function validateReplica(raw: unknown): ReplicaContent {
   const file = 'replica.json';
   const r = new Reader(file, raw);
@@ -1035,6 +1050,13 @@ function validateReplica(raw: unknown): ReplicaContent {
   three('hitTime');
   const upperBodyRoot = r.str('upperBodyRoot');
   if (!upperBodyRoot) throw new ContentError(file, 'field "upperBodyRoot" must name a bone (got "")');
+  const hitTime: [number, number, number] = [r.num('hitTime.0', { positive: true }), r.num('hitTime.1', { positive: true }), r.num('hitTime.2', { positive: true })];
+  const swingLead = r.num('swingLead', { min: 0 });
+  // a swing starts `swingLead` before its hit frame: a lead as long as a hit time would start it at or past the hit
+  const soonest = Math.min(...hitTime);
+  if (!(swingLead < soonest)) {
+    throw new ContentError(file, `field "swingLead" must be shorter than every hitTime (got ${swingLead}, the shortest hitTime is ${soonest})`);
+  }
   return {
     clips: {
       idle: clip('clips.idle'),
@@ -1047,8 +1069,8 @@ function validateReplica(raw: unknown): ReplicaContent {
       death: clip('clips.death'),
       spawn: clip('clips.spawn'),
     },
-    hitTime: [r.num('hitTime.0', { positive: true }), r.num('hitTime.1', { positive: true }), r.num('hitTime.2', { positive: true })],
-    swingLead: r.num('swingLead', { min: 0 }),
+    hitTime,
+    swingLead,
     runSpeed: r.num('runSpeed', { positive: true }),
     fade: {
       move: r.num('fade.move', { min: 0 }),
@@ -1061,6 +1083,10 @@ function validateReplica(raw: unknown): ReplicaContent {
   };
 }
 
+/**
+ * Validates and returns all game content. Pass `overrides` to replace one or
+ * more files (used by tests and, later, the debug tuning panel).
+ */
 export function loadContent(overrides: Partial<ContentSources> = {}): Content {
   const src: ContentSources = { ...defaultSources, ...overrides };
   const player = validatePlayer(src.player);

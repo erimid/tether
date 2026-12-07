@@ -29,9 +29,12 @@ for the same four views in the T-pose. `--preview-only` renders the existing fil
 game's camera angle. The bottom row is from his right side, so he faces right. `--clips-only` does
 it without rebuilding.
 
-The build also prints each clip's length and two measured numbers, `hitTime` and `runSpeed`.
-`src/content/replica.json` carries those numbers for the game, so if a swing or a run changes,
-copy the new numbers across.
+The build also prints each clip's length and two measured numbers, `hitTime` and `runSpeed`, and
+saves them in `tools/replica/measured.json`. `src/content/replica.json` carries those numbers for the
+game. If a swing or a run changes and `replica.json` no longer matches (a hit more than one frame
+off, or the run speed more than 5% off), the build still writes the file but ends with an error that
+lists the new numbers, and `npx vitest run tests/assets` fails too. Copy the new numbers into
+`replica.json` and both pass again.
 
 ## What goes in
 

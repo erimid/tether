@@ -6,7 +6,7 @@ import type { Enemy, EnemyKind, GameEvent, GameState, Projectile, Vec2 } from '.
 import type { FxContent, ReplicaContent } from '../content/index';
 import { ACTOR_OUTLINE, PALETTE, rimMaterial, toonMesh, xrayMaterial, type MaterialKit } from './materials';
 import type { ReplicaAsset } from './replica/load';
-import { createReplicaView, lightLevel, type ReplicaView } from './replica/view';
+import { createReplicaView, lightLevel, suitRimColor, type ReplicaView } from './replica/view';
 import { createAnimator, type Animator } from './replica/animator';
 
 /** A jump longer than this in one step (phase step, restart) snaps instead of sliding. */
@@ -121,7 +121,11 @@ export interface ActorLayer {
    * `holdWorld`: a close dodge's beat. Enemies and bolts hold the pose they had;
    * the replica keeps moving, so the player's own response is never frozen.
    */
-  update(s: GameState, alpha: number, dt?: number, frozen?: boolean, calm?: boolean, holdWorld?: boolean): void;
+  /**
+   * `strikeDt`: real seconds this frame took, given on a hit-stop's frames only (else 0).
+   * The replica's swing uses it to reach its hit frame during the freeze (animator.strike).
+   */
+  update(s: GameState, alpha: number, dt?: number, frozen?: boolean, calm?: boolean, holdWorld?: boolean, strikeDt?: number): void;
   /** Where an enemy is drawn this frame (interpolated), or undefined if it has no view. */
   enemyPosition(id: number): THREE.Vector3 | undefined;
   /** Where the replica is drawn this frame (interpolated). */
@@ -162,6 +166,8 @@ export interface ReplicaAnimOptions {
  * so a live edit in the debug panel applies to the next spawn. Without it, the
  * first spawning timer seen for each enemy is taken as the full duration.
  */
+const NO_CLIPS: string[] = [];
+
 export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?: () => number, anim?: ReplicaAnimOptions): ActorLayer {
   const group = new THREE.Group();
   group.name = 'actors';
@@ -320,7 +326,11 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
   /** relic guard or counter: 1 right after it, fading; the suit lights flash violet */
   let relicFlash = 0;
   /** the suit light strength set by the last update (kept for flashes during a hit-stop) */
-  let suitLevel = lightLevel(0, dg.body[0], 1);
+  let suitLevel = lightLevel(0, fx.suit.lights[0], 1);
+  /** the model's own lights, eased toward the tier's values like `glow` */
+  const suit = { lights: fx.suit.lights[0], slit: fx.suit.relicSlit[0], rim: fx.suit.rim.strength[0] };
+  const playerHue = new THREE.Color(fx.player.hue);
+  const suitRim = new THREE.Color(fx.player.hue);
   let seamTime = 0;
   let glowTime = 0;
   const playerEmissive = new THREE.Color();
@@ -328,7 +338,7 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
     if (replica) {
       const calmK = calmNow ? fx.relic.calmScale : 1;
       const sheen = Math.min(1, shimmer * fx.closeDodge.sheen * (calmNow ? fx.closeDodge.calmScale : 1));
-      replica.setLights(suitLevel, relicFlash * calmK, hurtFlash, sheen);
+      replica.setLights(suitLevel, relicFlash * calmK, hurtFlash, sheen, suit.slit);
       return;
     }
     // capsule: violet from inside at depth, a pale sheen after a close dodge, white when hurt
@@ -750,13 +760,21 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       animator?.reset();
       replica?.updatePistons();
     },
-    replicaClips: () => animator?.names() ?? [],
+    replicaClips: () => animator?.names() ?? NO_CLIPS,
     playReplicaClip(name) {
       animator?.play(name);
     },
-    update(s, alpha, dt = 0, frozen = false, calm = false, holdWorld = false) {
+    update(s, alpha, dt = 0, frozen = false, calm = false, holdWorld = false, strikeDt = 0) {
       calmNow = calm;
-      if (frozen) return; // hit-stop: every pose holds; flashes were set by applyEvents
+      if (frozen) {
+        // hit-stop: every pose holds (flashes were set by applyEvents), except that a
+        // swing on its way to its hit frame arrives there, so the freeze shows the cut landing
+        if (animator && strikeDt > 0) {
+          animator.strike(strikeDt);
+          replica?.updatePistons();
+        }
+        return;
+      }
       const t = s.time;
       interp.begin(s.time);
       hurtFlash = Math.max(0, hurtFlash - dt / fx.hitFlash.hurtDuration);
@@ -787,8 +805,16 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
       playerGlowMat.opacity = Math.min(1, glow.floor * (1 + fx.tierPulse.floorBoost * up * calmK));
       if (replica) {
         // the model: the suit lights carry the tier, the rim light runs over its toon shading
-        suitLevel = lightLevel(tier, glow.body, breathe);
-        replica.setRim(rimColor, rim.uniforms.uStrength.value as number);
+        suit.lights += (fx.suit.lights[tier] - suit.lights) * k;
+        suit.slit += (fx.suit.relicSlit[tier] - suit.slit) * k;
+        suit.rim += (fx.suit.rim.strength[tier] - suit.rim) * k;
+        suitLevel = lightLevel(tier, suit.lights, breathe);
+        // the edge light: the player's hue, stronger with the tier, kicked by a tier-up like the capsule's;
+        // a relic guard or counter turns it violet and bright for the length of the flash
+        const flash = relicFlash * (calm ? fx.relic.calmScale : 1);
+        suitRimColor(suitRim, playerHue, relicHue, dodgeHue, flash, shimmer * (calm ? fx.closeDodge.calmScale : 1));
+        const base = Math.max(0, suit.rim * (1 - fx.tierPulse.dip * down) + fx.tierPulse.kick * up * up * calmK);
+        replica.setRim(suitRim, base + (fx.suit.rim.relicFlash - base) * flash * flash);
       } else {
         tierRings.forEach((ring, i) => {
           ring.on += ((tier > i ? 1 : 0) - ring.on) * k;
@@ -817,6 +843,8 @@ export function createActorLayer(kit: MaterialKit, fx: FxContent, spawnDuration?
         lastSim.z = pl.pos.z;
         lastSim.time = s.time;
       }
+      // the run is over: the rules have stopped, so the last measured velocity is stale. He stands.
+      if (s.encounter.status === 'victory' || s.encounter.status === 'defeat') playerVel.x = playerVel.z = 0;
       if (animator && anim) {
         // the clips carry the dash lunge, the fall and the breathing: no capsule tilts
         playerBody.rotation.z = 0;

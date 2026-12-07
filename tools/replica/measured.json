@@ -1,0 +1,24 @@
+{
+  "hitTime": [
+    0.082,
+    0.082,
+    0.115
+  ],
+  "runSpeed": 6.0,
+  "duration": {
+    "idle": 2.5,
+    "run_fwd": 0.5,
+    "run_back": 0.5,
+    "run_left": 0.5,
+    "run_right": 0.5,
+    "swing_1": 0.333,
+    "swing_2": 0.333,
+    "swing_3": 0.45,
+    "dash": 0.15,
+    "phase_out": 0.1,
+    "phase_in": 0.3,
+    "hurt": 0.3,
+    "death": 1.2,
+    "spawn": 1.0
+  }
+}

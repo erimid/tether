@@ -1109,6 +1109,18 @@ kbd {
 .debug__label {
   color: var(--ink-dim);
 }
+/* a label in front of a picker (Encounter, Replica clip): one width, so the pickers line up; the row never wraps */
+.debug__row > .debug__label {
+  flex: 0 0 68px;
+  white-space: nowrap;
+}
+.debug__row > .debug__label ~ .debug__input {
+  flex: 1 1 0;
+  text-overflow: ellipsis;
+}
+.debug__row:has(> .debug__label) {
+  flex-wrap: nowrap;
+}
 .debug__hint {
   color: var(--ink-dim);
   font-size: 11px;

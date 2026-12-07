@@ -186,16 +186,160 @@ describe('replica animator', () => {
     expect(a.current()).toEqual({ upper: 'idle', lower: 'idle' });
   });
 
-  it('victory goes back to spawn without moving a pose frozen by a hit-stop', () => {
+  it('victory never replays spawn: the move in flight finishes and the replica stands ready', () => {
     const { a, bone } = ready();
     a.onEvent({ type: 'swing', step: 3 }, 1);
     run(a, 0.1);
     const pose = BONES.map((n) => bone(n).quaternion.clone());
     a.onEvent({ type: 'victory' }, 1);
-    expect(a.current()).toEqual({ upper: 'spawn', lower: 'spawn' });
+    // nothing moves on the event itself (the last kill's hit-stop is holding the pose)
+    expect(a.current()).toEqual({ upper: 'swing_3', lower: 'swing_3' });
     BONES.forEach((n, i) => expect(bone(n).quaternion.equals(pose[i]), n).toBe(true));
+    for (let t = 0; t < 1.2; t += 1 / 60) {
+      a.update(1 / 60, still);
+      expect(a.current().upper).not.toBe('spawn');
+      expect(a.current().lower).not.toBe('spawn');
+    }
+    expect(a.current()).toEqual({ upper: 'idle', lower: 'idle' });
+  });
+
+  it('a swing started during phase_out is not wiped by phase_in', () => {
+    const { a } = ready();
+    a.onEvent({ type: 'phase', from: { x: 0, z: 0 }, to: { x: 5, z: 0 } }, 1);
+    run(a, 0.03);
+    a.onEvent({ type: 'swing', step: 1 }, 1);
     a.update(0.01, still);
-    expect(boneAngle(bone('thigh_l'))).toBeCloseTo(angle('spawn', 0.01), 4);
+    expect(a.current()).toEqual({ upper: 'swing_1', lower: 'phase_out' });
+    // phase_out ends: the legs land (phase_in), the arms keep cutting
+    run(a, 0.1);
+    expect(a.current()).toEqual({ upper: 'swing_1', lower: 'phase_in' });
+    expect(a.inspect()['phase_in:upper']?.weight ?? 0).toBe(0);
+    run(a, 0.8);
+    expect(a.current()).toEqual({ upper: 'idle', lower: 'idle' });
+  });
+
+  it('a finisher started during phase_out takes the whole body: no phase_in follows', () => {
+    const { a } = ready();
+    a.onEvent({ type: 'phase', from: { x: 0, z: 0 }, to: { x: 5, z: 0 } }, 1);
+    run(a, 0.03);
+    a.onEvent({ type: 'swing', step: 3 }, 1);
+    for (let t = 0; t < 0.4; t += 1 / 60) {
+      a.update(1 / 60, still);
+      expect(a.current()).toEqual({ upper: 'swing_3', lower: 'swing_3' });
+    }
+  });
+
+  it('a swing during a dash: swings 1 and 2 on the arms over the dash, the finisher on the whole body', () => {
+    const dashing: AnimInput = { ...running, dashing: true };
+    const { a } = ready(running);
+    a.onEvent({ type: 'dash' }, 1);
+    run(a, 0.05, dashing);
+    a.onEvent({ type: 'swing', step: 1 }, 1);
+    a.update(0.01, dashing);
+    expect(a.current()).toEqual({ upper: 'swing_1', lower: 'dash' });
+    // the dash ends under the swing: the legs go back to running, the swing plays out
+    run(a, 0.2, running);
+    expect(a.current()).toEqual({ upper: 'swing_1', lower: 'run_fwd' });
+    run(a, 0.5, running);
+    expect(a.current()).toEqual({ upper: 'run_fwd', lower: 'run_fwd' });
+
+    a.onEvent({ type: 'dash' }, 1);
+    run(a, 0.05, dashing);
+    a.onEvent({ type: 'swing', step: 3 }, 1);
+    a.update(0.01, dashing);
+    expect(a.current()).toEqual({ upper: 'swing_3', lower: 'swing_3' });
+  });
+
+  it('reset() in the middle of a cross-fade leaves only spawn, at full weight', () => {
+    const { a, bone } = ready(running);
+    a.onEvent({ type: 'swing', step: 1 }, 1);
+    run(a, 0.02, running);
+    a.onEvent({ type: 'swing', step: 3 }, 1);
+    run(a, 0.02, running);
+    a.reset();
+    expect(a.current()).toEqual({ upper: 'spawn', lower: 'spawn' });
+    for (const [k, v] of Object.entries(a.inspect())) expect(v.weight, k).toBe(k.startsWith('spawn') ? 1 : 0);
+    for (const n of BONES) expect(boneAngle(bone(n)), n).toBeCloseTo(angle('spawn', 0), 4);
+  });
+
+  it('a hurt or a relic guard never shows over a swing; it does once the swing is over', () => {
+    const { a } = ready();
+    a.onEvent({ type: 'swing', step: 1 }, 1);
+    a.update(0.02, still);
+    a.onEvent({ type: 'playerHurt', damage: 5 }, 1);
+    a.onEvent({ type: 'relicGuard', pos: { x: 0, z: 0 }, from: { x: 1, z: 0 } }, 1);
+    a.update(0.02, still);
+    expect(a.current()).toEqual({ upper: 'swing_1', lower: 'idle' });
+    expect(a.inspect()['hurt:upper']?.weight ?? 0).toBe(0);
+    run(a, 0.8);
+    a.onEvent({ type: 'playerHurt', damage: 5 }, 1);
+    a.update(0.02, still);
+    expect(a.current()).toEqual({ upper: 'hurt', lower: 'hurt' });
+  });
+
+  it('during a hit-stop a swing still reaches its hit frame, and waits there', () => {
+    const { a, bone } = ready(running);
+    a.onEvent({ type: 'swing', step: 1 }, 1);
+    const before = a.inspect();
+    a.strike(0.02);
+    expect(a.inspect()['swing_1:upper'].time).toBeCloseTo(swingStart(c.hitTime[0], c.swingLead) + 0.02, 5);
+    expect(a.inspect()['swing_1:upper'].weight).toBeGreaterThan(0);
+    for (let i = 0; i < 6; i++) a.strike(0.02);
+    const s = a.inspect();
+    // on the hit frame, fully shown, and no further
+    expect(s['swing_1:upper'].time).toBeCloseTo(c.hitTime[0], 5);
+    expect(s['swing_1:upper'].weight).toBeCloseTo(1, 5);
+    expect(boneAngle(bone('upperarm_r'))).toBeCloseTo(angle('swing_1', c.hitTime[0]), 4);
+    // the rest of the body holds its frozen pose: the run clips have not moved on
+    expect(s['run_fwd:lower'].time).toBe(before['run_fwd:lower'].time);
+    expect(s['run_fwd:lower'].weight).toBeCloseTo(1, 3);
+    // after the hit-stop the swing carries on from the hit frame
+    a.update(0.01, running);
+    expect(a.inspect()['swing_1:upper'].time).toBeCloseTo(c.hitTime[0] + 0.01, 5);
+  });
+
+  it('a hit-stop moves the finisher to its hit frame too, at the attack speed', () => {
+    const { a } = ready();
+    a.onEvent({ type: 'swing', step: 3 }, 1.25);
+    a.strike(0.04);
+    expect(a.inspect()['swing_3:upper'].time).toBeCloseTo(0.05, 5);
+    expect(a.inspect()['swing_3:lower'].time).toBeCloseTo(0.05, 5);
+    for (let i = 0; i < 5; i++) a.strike(0.04);
+    expect(a.inspect()['swing_3:upper'].time).toBeCloseTo(c.hitTime[2], 5);
+    expect(a.inspect()['swing_3:lower'].time).toBeCloseTo(c.hitTime[2], 5);
+  });
+
+  it('a hit-stop moves nothing else: no swing, a swing past its hit frame, a dash', () => {
+    const { a, bone } = ready();
+    const pose = () => BONES.map((n) => bone(n).quaternion.clone());
+    const same = (p: THREE.Quaternion[]) => BONES.forEach((n, i) => expect(bone(n).quaternion.equals(p[i]), n).toBe(true));
+    let p = pose();
+    a.strike(0.05);
+    same(p);
+    a.onEvent({ type: 'swing', step: 2 }, 1);
+    run(a, 0.1);
+    p = pose();
+    a.strike(0.05);
+    same(p);
+    run(a, 0.8);
+    a.onEvent({ type: 'dash' }, 1);
+    a.update(0.02, { ...still, dashing: true });
+    p = pose();
+    a.strike(0.05);
+    same(p);
+    // zero, negative and NaN steps are ignored
+    a.onEvent({ type: 'swing', step: 1 }, 1);
+    const t = a.inspect()['swing_1:upper'].time;
+    a.strike(0);
+    a.strike(-1);
+    a.strike(NaN);
+    expect(a.inspect()['swing_1:upper'].time).toBe(t);
+  });
+
+  it('names() hands back the same list every time (the debug panel asks every frame)', () => {
+    const { a } = make();
+    expect(a.names()).toBe(a.names());
+    expect([...a.names()].sort()).toEqual([...NAMES].sort());
   });
 
   it('dying from the rule state alone plays death too', () => {

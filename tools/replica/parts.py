@@ -188,7 +188,7 @@ def build_torso(kit, body):
     # vertebra segments down the lower back
     z = 1.17
     while z > 0.98:
-        bone = 'spine_02' if z > 1.178 else ('spine_01' if z > 1.07 else 'pelvis')
+        bone = 'spine_01' if z > 1.07 else 'pelvis'
         kit.add(box((0, back_y(z) + 0.014, z), (0.05, 0.026, 0.026), M['mech']), bone)
         z -= 0.042
     # collar ring

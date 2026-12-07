@@ -33,6 +33,13 @@ export interface Animator {
   onEvent(ev: GameEvent, attackSpeed: number): void;
   /** Advances the clips by `dt` visual seconds (0 or less: nothing changes; capped at 0.1). */
   update(dt: number, p: AnimInput): void;
+  /**
+   * For the frames of a hit-stop, in place of update (`dt`: real seconds). Everything
+   * holds its frozen pose except a swing that has not reached its hit frame yet: it
+   * plays on to that frame and waits there. So the freeze shows the blade on the
+   * enemy it just hit, while the hit's flash is still up, instead of the wind-up.
+   */
+  strike(dt: number): void;
   /** Back to the start of `spawn`, at once: no swing, hurt or death left over. */
   reset(): void;
   /** Debug: plays any clip once on the full body. Unknown names are ignored. */
@@ -41,7 +48,7 @@ export interface Animator {
   current(): { upper: string; lower: string };
   /** Every clip half in play (`swing_1:upper`...), with its weight, clip time and rate. For tests and the debug panel. */
   inspect(): Record<string, { weight: number; time: number; timeScale: number }>;
-  /** The clip names, for the debug panel's picker. */
+  /** The clip names, for the debug panel's picker. The same list every call. */
   names(): string[];
   dispose(): void;
 }
@@ -65,7 +72,7 @@ interface Shot {
   hold: boolean;
   /** holds its last frame while the rules' dash runs */
   waitDash: boolean;
-  /** when it ends another clip takes over at once (phase_out > phase_in); only the lower half's copy calls it */
+  /** when it ends another clip takes over at once (phase_out > phase_in); only the lower half's copy calls it (the legs: no move takes them alone) */
   next?: () => void;
   chained: boolean;
 }
@@ -167,6 +174,13 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
   }
 
   const has = (name: string) => halves.has(name);
+  const nameList = [...halves.keys()];
+  /** phase_out has ended: phase_in takes over, but only on a half still showing phase_out (a swing started meanwhile keeps the arms) */
+  const land = (): void => {
+    for (const l of Object.values(layers)) {
+      if (top(l)?.name === c.clips.phaseOut) startShot(l, c.clips.phaseIn, { fade: c.fade.dash });
+    }
+  };
   /** a move the player made (swing, dash, phase step) is showing on this layer */
   const inputMove = (l: Layer): boolean => {
     const s = top(l);
@@ -231,8 +245,11 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
 
   return {
     onEvent(ev, attackSpeed) {
-      // events can arrive during a hit-stop (the last kill's): the pose shows on the next update
-      if (ev.type === 'victory') return reset(false);
+      // The run is won: nothing special. The move in flight (often the swing that made
+      // the last kill) plays out and the replica settles into its ready stance. Not the
+      // spawn clip: it opens slumped, which after a win would read as a collapse.
+      if (ev.type === 'victory') return;
+      // events can arrive during a hit-stop: the pose shows on the next update
       if (ev.type === 'encounterStart') {
         if (dead) reset(false);
         return;
@@ -252,7 +269,7 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
           full(c.clips.dash, { fade: c.fade.dash, waitDash: true });
           break;
         case 'phase':
-          full(c.clips.phaseOut, { fade: c.fade.dash, next: () => full(c.clips.phaseIn, { fade: c.fade.dash }) });
+          full(c.clips.phaseOut, { fade: c.fade.dash, next: land });
           break;
         case 'playerHurt':
           hurt(false);
@@ -315,9 +332,34 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
       }
       for (const n of nexts) n();
     },
+    strike(rawDt) {
+      if (!(rawDt > 0) || dead) return;
+      const dt = Math.min(rawDt, MAX_STEP);
+      let moved = false;
+      for (const l of Object.values(layers)) {
+        const s = top(l);
+        if (!s) continue;
+        const i = c.clips.swing.indexOf(s.name);
+        if (i < 0) continue;
+        const hit = Math.min(c.hitTime[i], s.action.getClip().duration);
+        if (s.action.time >= hit - EPS && s.w >= 1) continue;
+        s.action.time = Math.max(s.action.time, Math.min(hit, s.action.time + dt * s.action.timeScale));
+        const step = s.fade > 0 ? dt / s.fade : 1;
+        for (const o of l.shots) o.w = o === s ? Math.min(1, o.w + step) : Math.max(0, o.w - step);
+        l.loco = Math.max(0, l.loco - step);
+        moved = true;
+      }
+      if (!moved) return;
+      applyWeights();
+      // pose the bones without moving any clip on
+      mixer.update(0);
+    },
     reset: () => reset(),
     play(name) {
       if (!has(name)) return;
+      // Debug only. `death` holds its last frame like the real one, but the animator is
+      // not `dead`: the next event or debug clip moves the replica again, which is what
+      // a clip preview wants. (A real death comes through `defeat` or the rule state.)
       full(name, { fade: c.fade.move, hold: name === c.clips.death });
     },
     current() {
@@ -340,7 +382,7 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
       }
       return out;
     },
-    names: () => [...halves.keys()],
+    names: () => nameList,
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(root);
