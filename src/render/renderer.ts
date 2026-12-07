@@ -9,8 +9,8 @@ import { createEdgeOverlay, type EdgeOverlay } from './overlay';
 import { feelFromEvents, flickerDip, MAX_VISUAL_FRAME, Shake, STEADY_DIP, STEADY_EDGE, VisualClock } from './feel';
 import { createMaterialKit, PALETTE } from './materials';
 import { buildHold, type Hold } from './scene';
-import { createActorLayer, type ActorLayer } from './actors';
-import { loadReplica, REPLICA_URL } from './replica/load';
+import { createActorLayer, type ActorLayer, type ReplicaSpeeds } from './actors';
+import { loadReplica, REPLICA_LOAD_TIMEOUT_MS, REPLICA_URL, withDeadline } from './replica/load';
 import { tierMods } from '../rules/link';
 import { boxCorners, createIsoCamera, fitCamera, fitViewport, ndcToFloor } from './camera';
 
@@ -127,17 +127,24 @@ export function createRenderer(container: HTMLElement, opts: RendererOptions): G
   const kit = createMaterialKit();
   let hold: Hold | null = null;
   let holdKey = '';
+  const replicaSpeeds: ReplicaSpeeds = { attackSpeed: 1, runSpeed: 0 };
   const actors: ActorLayer = createActorLayer(kit, fxc, () => content.enemies.spawnDuration, {
     content: content.replica,
-    attackSpeed: (s) => tierMods(s, content).attackSpeed,
-    runSpeed: (s) => content.player.speed * tierMods(s, content).moveSpeed,
+    // the tier mods, read once a frame into one reused object
+    speeds: (s) => {
+      const m = tierMods(s, content);
+      replicaSpeeds.attackSpeed = m.attackSpeed;
+      replicaSpeeds.runSpeed = content.player.speed * m.moveSpeed;
+      return replicaSpeeds;
+    },
   });
   const fx: FxLayer = createFxLayer(kit, content);
   scene.add(actors.group, fx.group);
   // the replica model loads while the title shows; play waits for it (replicaReady).
   // On a failure the capsule stays, so the game is still playable.
   let disposed = false;
-  const replicaReady: Promise<void> = loadReplica(REPLICA_URL)
+  // a stalled request gives up after REPLICA_LOAD_TIMEOUT_MS, so the title never waits forever
+  const replicaReady: Promise<void> = withDeadline(loadReplica(REPLICA_URL), REPLICA_LOAD_TIMEOUT_MS)
     .then((asset) => {
       if (disposed) return;
       actors.setReplica(asset);

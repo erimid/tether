@@ -382,6 +382,38 @@ describe('replica animator', () => {
     expect(a.current().lower).toBe('run_left');
   });
 
+  it('moving during spawn hands the legs to the run clips within fade.move', () => {
+    const { a } = make();
+    a.update(0.05, still);
+    expect(a.current()).toEqual({ upper: 'spawn', lower: 'spawn' });
+    // the player moves straight away: spawn steps aside on both halves, no slumped glide
+    run(a, c.fade.move + 0.02, running);
+    expect(a.current()).toEqual({ upper: 'run_fwd', lower: 'run_fwd' });
+    const s = a.inspect();
+    expect(s['spawn:lower']?.weight ?? 0).toBe(0);
+    expect(s['spawn:upper']?.weight ?? 0).toBe(0);
+    // the legs are all locomotion now, run_fwd leading (idle eases out as it does from a standstill)
+    const loco = ['idle', 'run_fwd', 'run_back', 'run_left', 'run_right'].reduce((t, n) => t + s[`${n}:lower`].weight, 0);
+    expect(loco).toBeCloseTo(1, 5);
+    expect(s['run_fwd:lower'].weight).toBeGreaterThan(s['idle:lower'].weight);
+  });
+
+  it('standing still during spawn lets it play out', () => {
+    const { a } = make();
+    run(a, 0.5, still);
+    expect(a.current()).toEqual({ upper: 'spawn', lower: 'spawn' });
+    expect(a.inspect()['spawn:lower'].weight).toBeCloseTo(1, 5);
+  });
+
+  it('a hurt while running plays on the upper body only, so the legs keep running', () => {
+    const { a } = ready(running);
+    a.onEvent({ type: 'playerHurt', damage: 5 }, 1);
+    run(a, c.fade.hurt + 0.01, running);
+    expect(a.current()).toEqual({ upper: 'hurt', lower: 'run_fwd' });
+    expect(a.inspect()['hurt:lower']?.weight ?? 0).toBe(0);
+    expect(a.inspect()['run_fwd:lower'].weight).toBeCloseTo(1, 3);
+  });
+
   it('play(name) plays any clip on the full body (debug)', () => {
     const { a } = ready();
     a.play('hurt');

@@ -39,6 +39,14 @@ describe('replica animation choice', () => {
     expect(runWeights({ x: 0.04 * SPEED, z: 0 }, FACING, SPEED).idle).toBe(1);
   });
 
+  it('fills and hands back a reused out object, with no stale weights', () => {
+    const out = { idle: 0, fwd: 0, back: 0, left: 0, right: 0 };
+    expect(runWeights({ x: SPEED, z: 0 }, FACING, SPEED, out)).toBe(out);
+    expect(out.fwd).toBeCloseTo(1);
+    runWeights({ x: 0, z: 0 }, FACING, SPEED, out);
+    expect(out).toEqual({ idle: 1, fwd: 0, back: 0, left: 0, right: 0 });
+  });
+
   it('running toward the aim is all fwd', () => {
     const w = runWeights({ x: SPEED, z: 0 }, FACING, SPEED);
     expect(w.fwd).toBeCloseTo(1);

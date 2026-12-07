@@ -126,8 +126,10 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
     upper: { half: 'upper', shots: [], loco: 1, locoActions: {} },
     lower: { half: 'lower', shots: [], loco: 1, locoActions: {} },
   };
+  /** the two layers, as one fixed list: walked every frame without allocating */
+  const LAYERS: readonly Layer[] = [layers.upper, layers.lower];
   const locoName: Record<keyof RunWeights, string> = { idle: c.clips.idle, ...c.clips.run };
-  for (const layer of Object.values(layers)) {
+  for (const layer of LAYERS) {
     for (const k of LOCO) {
       const a = action(locoName[k], layer.half);
       if (!a) continue;
@@ -140,6 +142,12 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
   /** the locomotion blend now, eased toward runWeights */
   const blend: RunWeights = { idle: 1, fwd: 0, back: 0, left: 0, right: 0 };
   let dead = false;
+  /** the replica was moving at the last update (above runWeights' standing-still share) */
+  let moving = false;
+  // scratch for update(), reused every frame
+  const want: RunWeights = { idle: 1, fwd: 0, back: 0, left: 0, right: 0 };
+  const vel = { x: 0, z: 0 };
+  const nexts: (() => void)[] = [];
 
   const top = (l: Layer): Shot | undefined => {
     const s = l.shots[l.shots.length - 1];
@@ -177,7 +185,7 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
   const nameList = [...halves.keys()];
   /** phase_out has ended: phase_in takes over, but only on a half still showing phase_out (a swing started meanwhile keeps the arms) */
   const land = (): void => {
-    for (const l of Object.values(layers)) {
+    for (const l of LAYERS) {
       if (top(l)?.name === c.clips.phaseOut) startShot(l, c.clips.phaseIn, { fade: c.fade.dash });
     }
   };
@@ -191,7 +199,7 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
 
   /** Applies the weights: each layer's shares are normalised to add up to 1. */
   function applyWeights(): void {
-    for (const l of Object.values(layers)) {
+    for (const l of LAYERS) {
       let total = l.loco;
       for (const s of l.shots) total += s.w;
       if (!(total > 0)) {
@@ -210,18 +218,19 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
   /** `show`: pose the bones at once. Off when an event resets it, so a hit-stop's frozen pose still holds. */
   function reset(show = true): void {
     dead = false;
-    for (const l of Object.values(layers)) {
+    moving = false;
+    for (const l of LAYERS) {
       for (const s of l.shots) s.action.stop();
       l.shots = [];
       l.loco = 0;
     }
     for (const k of LOCO) blend[k] = k === 'idle' ? 1 : 0;
-    for (const l of Object.values(layers)) for (const k of LOCO) if (l.locoActions[k]) l.locoActions[k]!.time = 0;
+    for (const l of LAYERS) for (const k of LOCO) if (l.locoActions[k]) l.locoActions[k]!.time = 0;
     if (has(c.clips.spawn)) {
       full(c.clips.spawn, { fade: c.fade.move });
-      for (const l of Object.values(layers)) for (const s of l.shots) s.w = 1;
+      for (const l of LAYERS) for (const s of l.shots) s.w = 1;
     } else {
-      for (const l of Object.values(layers)) l.loco = 1;
+      for (const l of LAYERS) l.loco = 1;
     }
     applyWeights();
     // show the spawn's first frame now, even while paused
@@ -237,7 +246,8 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
   function hurt(upperOnly: boolean): void {
     // a hurt never shows over a move the player made: it would look like the move was cancelled
     if (inputMove(layers.upper) || inputMove(layers.lower)) return;
-    if (upperOnly) startShot(layers.upper, c.clips.hurt, { fade: c.fade.hurt });
+    // on the move, the legs keep running: a full-body hurt would slide them along the floor
+    if (upperOnly || moving) startShot(layers.upper, c.clips.hurt, { fade: c.fade.hurt });
     else full(c.clips.hurt, { fade: c.fade.hurt });
   }
 
@@ -294,15 +304,28 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
       const vx = finite(p.vel.x, 0);
       const vz = finite(p.vel.z, 0);
       const ok = Number.isFinite(p.vel.x) && Number.isFinite(p.vel.z) && p.speed > 0;
-      const vel = ok ? { x: vx, z: vz } : { x: 0, z: 0 };
-      const want = runWeights(vel, p.facing, ok ? p.speed : 1);
+      vel.x = ok ? vx : 0;
+      vel.z = ok ? vz : 0;
+      runWeights(vel, p.facing, ok ? p.speed : 1, want);
+      moving = want.idle < 1;
+      // the player moved: spawn (slumped, rising) steps aside at once, so the
+      // replica runs instead of gliding along in the spawn pose
+      if (moving) {
+        for (const l of LAYERS) {
+          const s = top(l);
+          if (s && s.name === c.clips.spawn) {
+            s.target = 0;
+            s.fade = c.fade.move;
+          }
+        }
+      }
       const k = Math.min(1, dt / Math.max(EPS, c.fade.move));
       for (const key of LOCO) blend[key] += (want[key] - blend[key]) * k;
       const rate = locomotionRate(Math.hypot(vel.x, vel.z), c.runSpeed);
-      for (const l of Object.values(layers)) for (const key of LOCO) if (key !== 'idle' && l.locoActions[key]) l.locoActions[key]!.timeScale = rate;
+      for (const l of LAYERS) for (const key of LOCO) if (key !== 'idle' && l.locoActions[key]) l.locoActions[key]!.timeScale = rate;
 
       // shots fade in and out; locomotion takes what is left
-      for (const l of Object.values(layers)) {
+      for (const l of LAYERS) {
         const now = top(l);
         for (const s of l.shots) {
           const step = s.fade > 0 ? dt / s.fade : 1;
@@ -310,15 +333,20 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
         }
         const step = now ? (now.fade > 0 ? dt / now.fade : 1) : dt / Math.max(EPS, c.fade.move);
         l.loco = now ? Math.max(0, l.loco - step) : Math.min(1, l.loco + step);
-        for (const s of l.shots) if (s.target === 0 && s.w <= 0) s.action.stop();
-        l.shots = l.shots.filter((s) => s.target === 1 || s.w > 0);
+        // drop the shots that have faded out, in place
+        let keep = 0;
+        for (const s of l.shots) {
+          if (s.target === 0 && s.w <= 0) s.action.stop();
+          else l.shots[keep++] = s;
+        }
+        l.shots.length = keep;
       }
       applyWeights();
       mixer.update(dt);
 
       // a finished shot hands over: to the next clip, or back to locomotion
-      const nexts: (() => void)[] = [];
-      for (const l of Object.values(layers)) {
+      nexts.length = 0;
+      for (const l of LAYERS) {
         const s = top(l);
         if (!s || s.hold) continue;
         if (s.action.time < s.action.getClip().duration - EPS) continue;
@@ -331,12 +359,13 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
         s.fade = c.fade.move;
       }
       for (const n of nexts) n();
+      nexts.length = 0;
     },
     strike(rawDt) {
       if (!(rawDt > 0) || dead) return;
       const dt = Math.min(rawDt, MAX_STEP);
       let moved = false;
-      for (const l of Object.values(layers)) {
+      for (const l of LAYERS) {
         const s = top(l);
         if (!s) continue;
         const i = c.clips.swing.indexOf(s.name);
@@ -374,7 +403,7 @@ export function createAnimator(root: THREE.Object3D, clips: THREE.AnimationClip[
     },
     inspect() {
       const out: Record<string, { weight: number; time: number; timeScale: number }> = {};
-      for (const l of Object.values(layers)) {
+      for (const l of LAYERS) {
         for (const a of [...Object.values(l.locoActions), ...l.shots.map((s) => s.action)]) {
           if (!a) continue;
           out[a.getClip().name] = { weight: a.getEffectiveWeight(), time: a.time, timeScale: a.timeScale };
